@@ -103,7 +103,7 @@ function App() {
     try {
       const next = await api.read(t.path);
       if (id !== serial.current) return;
-      if (row) focusCover(row);
+      focusCover(row);
       direction(
         lib.tracks.indexOf(t) <
           lib.tracks.findIndex((x) => x.path === track?.path)

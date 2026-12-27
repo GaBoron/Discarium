@@ -1,16 +1,22 @@
 // Animate a copy above both scrolling panes so neither clips the shared artwork.
-let flight: Animation | undefined;
-export function focusCover(row: HTMLElement) {
-  flight?.cancel();
+let flight: { animation: Animation; ghost: HTMLElement } | undefined;
+export function focusCover(row?: HTMLElement) {
+  flight?.animation.cancel();
+  flight?.ghost.remove();
+  flight = undefined;
+  if (!row) return;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
   const art = row.querySelector<HTMLElement>(".art");
-  const sleeve = document.querySelector<HTMLElement>(".sleeve");
+  const sleeve = document.querySelector<HTMLElement>(
+    ".editor > .column:last-of-type .sleeve",
+  );
   if (!art || !sleeve || !art.isConnected) return;
   const from = art.getBoundingClientRect(),
     to = sleeve.getBoundingClientRect();
   const bounds = row.closest(".tracks")?.getBoundingClientRect();
   if (!bounds || from.top < bounds.top || from.bottom > bounds.bottom) return;
   const ghost = art.cloneNode(true) as HTMLElement;
+  ghost.classList.add("cover-flight");
   ghost.setAttribute("aria-hidden", "true");
   Object.assign(ghost.style, {
     position: "fixed",
@@ -24,7 +30,7 @@ export function focusCover(row: HTMLElement) {
   });
   document.body.append(ghost);
   const scale = from.width / to.width;
-  flight = ghost.animate(
+  const animation = ghost.animate(
     [
       {
         transform:
@@ -39,10 +45,13 @@ export function focusCover(row: HTMLElement) {
         opacity: 1,
         easing: "cubic-bezier(.22,.73,.2,1)",
       },
-      { transform: "none", borderRadius: "15px", opacity: 1, offset: 0.8 },
-      { transform: "none", borderRadius: "15px", opacity: 0 },
+      { transform: "none", borderRadius: "15px", opacity: 1 },
     ],
     { duration: 420 },
   );
-  flight.oncancel = flight.onfinish = () => ghost.remove();
+  flight = { animation, ghost };
+  animation.oncancel = animation.onfinish = () => {
+    ghost.remove();
+    if (flight?.animation === animation) flight = undefined;
+  };
 }

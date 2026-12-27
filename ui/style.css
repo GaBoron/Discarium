@@ -751,3 +751,8 @@ select {
 .sheet.bottom.compact {
   height: auto;
 }
+
+/* Keep both entering and exiting sleeves out of view until the flying art lands. */
+body:has(> .cover-flight) .sleeve {
+  visibility: hidden;
+}
