@@ -34,3 +34,6 @@ path="../test/library.rs"
 [[test]]
 name="lyrics"
 path="../test/lyrics.rs"
+
+[workspace]
+members = ['batch']
