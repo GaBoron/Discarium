@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { text as tr, message } from "./locale";
-import { Sheet } from "./parts";
+import { ActionBar, Sheet } from "./parts";
 import { Picker } from "./Picker";
 import { LyricCode } from "./LyricCode";
 import { api } from "./model";
@@ -118,15 +118,17 @@ export function ConvertLyrics({
       )}
       {error && <p className="error">{error}</p>}
       <LyricCode value={preview} />
-      <footer>
-        <button
-          className={apply ? "" : "primary"}
-          disabled={!preview || saving}
-          onClick={output}
-        >
-          {tr("导出")}
-        </button>
-        <div className="grow" />
+      <ActionBar
+        tools={
+          <button
+            className={apply ? "" : "primary"}
+            disabled={!preview || saving}
+            onClick={output}
+          >
+            {tr("导出")}
+          </button>
+        }
+      >
         {apply && (
           <button
             className="primary"
@@ -136,7 +138,7 @@ export function ConvertLyrics({
             {tr("应用到草稿")}
           </button>
         )}
-      </footer>
+      </ActionBar>
     </Sheet>
   );
 }

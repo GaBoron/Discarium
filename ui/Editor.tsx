@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { api, names, duration, title, file, mb, type Track } from "./model";
-import { Cover, FieldsForm } from "./parts";
+import { ActionBar, Cover, FieldsForm } from "./parts";
 export function Editor({
   draft,
   update,
@@ -139,30 +139,6 @@ export function Editor({
                 />
               ) : tab === 1 ? (
                 <div className="column lyrics">
-                  <div className="line">
-                    <button onClick={() => lookup(true)}>
-                      <Search />
-                      {tr("搜索歌词")}
-                    </button>
-                    <button onClick={studio}>
-                      <PenLine />
-                      {tr("制作歌词")}
-                    </button>
-                    <button disabled={!draft.fields.lyrics} onClick={convert}>
-                      {tr("格式转换")}
-                    </button>
-                    <button onClick={() => pick(false)}>
-                      <FileUp />
-                      {tr("导入文本")}
-                    </button>
-                    <button
-                      disabled={!draft.fields.lyrics}
-                      onClick={() => setExporting(true)}
-                    >
-                      <Download />
-                      {tr("导出")}
-                    </button>
-                  </div>
                   <LyricCode
                     key={draft.path}
                     value={draft.fields.lyrics || ""}
@@ -195,20 +171,51 @@ export function Editor({
           </AnimatePresence>
         </div>
       </div>
-      {exporting && (
-        <ConvertLyrics
-          value={draft.fields.lyrics}
-          close={() => setExporting(false)}
-        />
-      )}
-      <footer>
-        {tab === 0 && (
-          <button className="pale" onClick={() => lookup()}>
-            <Search />
-            {tr("在线匹配")}
-          </button>
+      <AnimatePresence>
+        {exporting && (
+          <ConvertLyrics
+            value={draft.fields.lyrics}
+            close={() => setExporting(false)}
+          />
         )}
-        <div className="grow" />
+      </AnimatePresence>
+      <ActionBar
+        tools={
+          tab === 1 ? (
+            <>
+              <button className="pale" onClick={() => lookup(true)}>
+                <Search />
+                {tr("搜索歌词")}
+              </button>
+              <button onClick={studio}>
+                <PenLine />
+                {tr("制作歌词")}
+              </button>
+              <button disabled={!draft.fields.lyrics} onClick={convert}>
+                {tr("格式转换")}
+              </button>
+              <button onClick={() => pick(false)}>
+                <FileUp />
+                {tr("导入文本")}
+              </button>
+              <button
+                disabled={!draft.fields.lyrics}
+                onClick={() => setExporting(true)}
+              >
+                <Download />
+                {tr("导出")}
+              </button>
+            </>
+          ) : (
+            tab === 0 && (
+              <button className="pale" onClick={() => lookup()}>
+                <Search />
+                {tr("在线匹配")}
+              </button>
+            )
+          )
+        }
+      >
         <AnimatePresence>
           {dirty && (
             <motion.button
@@ -226,7 +233,7 @@ export function Editor({
           <Check />
           {tr("保存标签")}
         </button>
-      </footer>
+      </ActionBar>
     </div>
   );
 }

@@ -1,12 +1,67 @@
 import { text as tr } from "./locale";
 import { motion } from "motion/react";
 import { X, Disc3 } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Ref,
+  type ReactNode,
+} from "react";
 export const spring = {
   type: "tween",
   duration: 0.26,
   ease: [0.2, 0.76, 0.24, 1],
 } as const;
+export function ActionBar({
+  tools,
+  children,
+}: {
+  tools?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <footer className="action-bar">
+      {tools && <div className="line action-tools">{tools}</div>}
+      <div className="line action-commit">{children}</div>
+    </footer>
+  );
+}
+
+// Forward the measured element for AnimatePresence's popLayout mode.
+export function TransitionItem({
+  ref,
+  children,
+  className,
+  variant = "row",
+  position,
+}: {
+  ref?: Ref<HTMLDivElement>;
+  children: ReactNode;
+  className?: string;
+  variant?: "row" | "panel" | "heading";
+  position?: number;
+}) {
+  const row = variant === "row";
+  const offset = variant === "heading" ? 36 : 12;
+  return (
+    <motion.div
+      ref={ref}
+      className={className}
+      layout={row ? "position" : false}
+      layoutDependency={position}
+      initial={{ opacity: 0, x: row ? 0 : offset, y: row ? 10 : 0 }}
+      animate={{ opacity: 1, x: 0, y: 0 }}
+      exit={{ opacity: 0, x: row ? 0 : -offset, y: row ? -10 : 0 }}
+      transition={
+        variant === "heading" ? spring : { ...spring, duration: 0.18 }
+      }
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 export function Cover({
   path,
   src,

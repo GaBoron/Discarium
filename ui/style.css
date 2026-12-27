@@ -577,8 +577,13 @@ form input:focus {
 ::placeholder {
   color: #929499;
 }
-.editor footer {
+.editor > footer {
   padding-inline: var(--pad);
+}
+.action-bar,
+.action-commit {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 .lyrics {
   height: 100%;
@@ -853,8 +858,14 @@ body:has(> .cover-flight) .sleeve {
   visibility: hidden;
 }
 
-.lyrics .line {
+.action-bar button {
+  white-space: nowrap;
+  flex: none;
+}
+.action-tools {
+  margin-right: auto;
   flex-wrap: wrap;
+  gap: 4px;
 }
 
 .transport {
@@ -985,10 +996,10 @@ body {
   }
 }
 
-:lang(en) .lyrics .line {
+:lang(en) .action-tools {
   gap: 3px;
 }
-:lang(en) .lyrics .line button {
+:lang(en) .action-tools button {
   padding-inline: 7px;
 }
 :lang(en) .compare {
@@ -1001,11 +1012,11 @@ body {
 :lang(en) .counter .picker button {
   font-size: 12px;
 }
-:lang(en) .editor footer {
+:lang(en) .action-bar {
   gap: 4px;
 }
-:lang(en) .editor footer button {
-  white-space: nowrap;
+.action-commit:empty {
+  display: none;
 }
 :lang(en) .sheet.confirm h2 {
   line-height: 1.35;
