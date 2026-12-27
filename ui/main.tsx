@@ -191,7 +191,6 @@ function App() {
           busy={busy}
           open={(t, row) => open(t, false, row)}
           scan={() => scan()}
-          add={() => scan(true)}
           batch={async (items) => {
             if (!busy && !writing && (await discard())) {
               update(track);

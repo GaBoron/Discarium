@@ -6,7 +6,6 @@ import {
   RefreshCw,
   X,
   Check,
-  FolderPlus,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Cover } from "./parts";
@@ -18,7 +17,6 @@ export function Sidebar({
   scan,
   busy,
   batch,
-  add,
 }: {
   tracks: Track[];
   current?: Track;
@@ -26,7 +24,6 @@ export function Sidebar({
   scan: () => void;
   busy: boolean;
   batch: (tracks: Track[]) => void;
-  add: () => void;
 }) {
   const [q, query] = useState("");
   const [kind, setKind] = useState(0);
@@ -185,32 +182,25 @@ export function Sidebar({
           </p>
         )}
       </motion.div>
-      <footer>
-        {multi ? (
-          <>
-            <button
-              onClick={() => {
-                select(false);
-                mark([]);
-              }}
-            >
-              取消
-            </button>
-            <button
-              className="primary"
-              disabled={!selected.length}
-              onClick={() => batch(selected)}
-            >
-              编辑 {selected.length} 首
-            </button>
-          </>
-        ) : (
-          <button onClick={add} disabled={busy}>
-            <FolderPlus />
-            添加文件夹
+      {multi && (
+        <footer>
+          <button
+            onClick={() => {
+              select(false);
+              mark([]);
+            }}
+          >
+            取消
           </button>
-        )}
-      </footer>
+          <button
+            className="primary"
+            disabled={!selected.length}
+            onClick={() => batch(selected)}
+          >
+            编辑 {selected.length} 首
+          </button>
+        </footer>
+      )}
     </aside>
   );
 }
