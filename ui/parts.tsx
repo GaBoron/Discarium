@@ -100,24 +100,37 @@ export function FieldsForm({
   keys: Record<string, string>;
 }) {
   const form = useRef<HTMLDivElement>(null);
+  const previous = useRef<{ path?: string; heights: number[] }>({
+    heights: [],
+  });
+  const running = useRef<Animation[]>([]);
   useLayoutEffect(() => {
-    if (!trackPath || matchMedia("(prefers-reduced-motion: reduce)").matches)
+    if (!trackPath) return;
+    const fields = Array.from(form.current!.querySelectorAll("textarea"));
+    const last = previous.current;
+    // A rapid second switch should start at the currently visible height.
+    const from = running.current.some((a) => a.playState === "running")
+      ? fields.map((field) => field.offsetHeight)
+      : last.heights;
+    running.current.forEach((a) => a.cancel());
+    running.current = [];
+    const heights = fields.map((field) => field.offsetHeight);
+    previous.current = { path: trackPath, heights };
+    if (
+      last.path === trackPath ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
       return;
-    const animations = Array.from(
-      form.current!.querySelectorAll("textarea"),
-      (field, i) =>
-        field.animate(
-          [{ color: "transparent" }, { color: getComputedStyle(field).color }],
-          {
-            duration: 210,
-            delay: Math.min(6, Math.floor(i / 2)) * 16,
-            fill: "backwards",
-            easing: "ease-out",
-          },
-        ),
+    running.current = fields.map((field, i) =>
+      field.animate(
+        [
+          { height: (from[i] || heights[i]) + "px", color: "transparent" },
+          { height: heights[i] + "px", color: getComputedStyle(field).color },
+        ],
+        { duration: 260, easing: "cubic-bezier(.2,.76,.24,1)" },
+      ),
     );
-    return () => animations.forEach((animation) => animation.cancel());
-  }, [trackPath]);
+  }, [trackPath, values]);
   return (
     <div ref={form} className="fields">
       {Object.entries(keys)
