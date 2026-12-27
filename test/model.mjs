@@ -69,3 +69,35 @@ test("sort tracks numerically, keep missing tags last and preserve library order
   assert.deepEqual(sortTracks(tracks, "album", true, "zh-CN"), tracks);
   assert.equal(tracks[0].path, "10.flac");
 });
+
+import {
+  history,
+  newCue,
+  segment,
+  shift,
+  stamp,
+  wordsOf,
+} from "../ui/score.ts";
+test("word timing advances without mutating undo snapshots", () => {
+  const empty = { line: 0, word: 0, lines: [newCue("A B"), newCue("C")] };
+  const split = segment(empty, ["A ", "B"]);
+  assert.equal(wordsOf(split.lines[0]), "A B");
+  const first = stamp(split, 1250);
+  assert.equal(first.word, 1);
+  assert.equal(stamp(first, 1249), first);
+  const second = stamp(first, 2400);
+  assert.equal(second.line, 1);
+  assert.equal(second.word, 0);
+  assert.equal(second.lines[0].words[0].end, 2400);
+  assert.equal(first.lines[0].words[0].end, null);
+  const state = history(
+    { past: [], now: first, future: [] },
+    { type: "edit", score: second },
+  );
+  const undone = history(state, { type: "undo" });
+  assert.equal(undone.now, first);
+  assert.equal(history(undone, { type: "redo" }).now, second);
+  const moved = shift(second, -50);
+  assert.equal(moved.lines[0].words[0].start, 1200);
+  assert.equal(moved.lines[1].words[0].start, null);
+});
