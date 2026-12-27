@@ -4,7 +4,6 @@ use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    io::Write,
     path::{Path, PathBuf},
 };
 use walkdir::WalkDir;
@@ -22,16 +21,13 @@ pub struct Library {
     pub cache: PathBuf,
     pub allowed: HashSet<PathBuf>,
 }
-fn store(file: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = file.parent().context("缺少数据目录")?;
-    fs::create_dir_all(dir)?;
-    let mut next = tempfile::NamedTempFile::new_in(dir)?;
-    next.write_all(bytes)?;
-    next.as_file().sync_all()?;
-    next.persist(file)?;
-    Ok(())
-}
 impl Library {
+    pub fn home(&self) -> Result<&Path> {
+        self.config.parent().context("缺少数据目录")
+    }
+    pub fn journal(&self) -> Result<crate::backups::Journal> {
+        crate::backups::Journal::open(self.home()?)
+    }
     pub fn new() -> Result<Self> {
         let config = dirs::config_local_dir()
             .context("未找到用户目录")?
@@ -62,7 +58,8 @@ impl Library {
             roots.push(path)
         }
         roots.retain(|p| Some(p) != remove.as_ref());
-        store(&self.config, &serde_json::to_vec(&roots)?)
+        self.journal()?
+            .store(&self.config, &serde_json::to_vec(&roots)?)
     }
     pub fn check(&self, path: &Path) -> Result<()> {
         ensure!(
@@ -86,6 +83,9 @@ impl Library {
             .map(|t| (PathBuf::from(&t.path), t))
             .collect();
         let mut warnings = vec![];
+        if let Err(e) = self.journal() {
+            warnings.push(format!("写入恢复失败 · {e:#}"));
+        }
         let mut tracks = vec![];
         let mut seen = HashSet::new();
         let mut pending = vec![];
@@ -179,7 +179,7 @@ impl Library {
         loop {
             let data = serde_json::to_vec(&tracks[..end])?;
             if data.len() <= 64 * 1024 * 1024 {
-                if let Err(e) = store(&self.cache, &data) {
+                if let Err(e) = self.journal().and_then(|j| j.store(&self.cache, &data)) {
                     warnings.push(format!("缓存无法保存 · {e}"))
                 }
                 break;

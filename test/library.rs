@@ -1,3 +1,10 @@
+mod backups {
+    include!("../src-tauri/src/backups.rs");
+    mod regression {
+        include!("backups.rs");
+    }
+    pub use regression::failures;
+}
 #[path = "../src-tauri/src/catalogs.rs"]
 mod catalogs;
 #[path = "../src-tauri/src/library.rs"]
@@ -6,6 +13,8 @@ mod library;
 mod lyrics;
 #[path = "../src-tauri/src/online.rs"]
 mod online;
+#[path = "../src-tauri/src/owned.rs"]
+mod owned;
 #[path = "../src-tauri/src/tags.rs"]
 mod tags;
 use std::{collections::HashSet, fs, process::Command};
@@ -60,21 +69,41 @@ fn roundtrip() -> anyhow::Result<()> {
         image::RgbImage::new(16, 16).write_to(&mut png, image::ImageFormat::Png)?;
         let cover = tags::artwork(png.get_ref())?;
         println!("{ext}");
-        let updated = tags::write(&p, &track.stamp, &patch, Some(&cover))?;
+        let journal = lib.journal()?;
+        let updated = journal.replace(&p, &track.stamp, |tmp| {
+            tags::edit(tmp, &patch, Some(&cover))
+        })?;
         assert_eq!(updated.fields["title"], "测试曲目");
         assert_eq!(
-            fs::read(format!("{}.{}.discarium.bak", p.display(), track.stamp))?,
+            fs::read(journal.status(Some(&p))?.current.unwrap().copy.path)?,
             original
         );
-        assert!(tags::write(&p, &track.stamp, &patch, None).is_err());
-        let cleared = tags::write(
-            &p,
-            &updated.stamp,
-            &tags::Fields::from([("lyrics".into(), String::new())]),
-            Some(""),
-        )?;
+        assert!(
+            journal
+                .replace(&p, &track.stamp, |tmp| tags::edit(tmp, &patch, None))
+                .is_err()
+        );
+        let changed = fs::read(&p)?;
+        let cleared = journal.replace(&p, &updated.stamp, |tmp| {
+            tags::edit(
+                tmp,
+                &tags::Fields::from([("lyrics".into(), String::new())]),
+                Some(""),
+            )
+        })?;
         assert!(!cleared.embedded && cleared.cover.is_empty());
         assert_eq!(cleared.fields["artist"], "甲");
+        let status = journal.status(Some(&p))?;
+        assert_eq!(status.pending, 0);
+        let previous = status.current.unwrap().copy.path;
+        let restored = journal.restore(&p, &cleared.stamp, &previous)?;
+        assert_eq!(fs::read(&p)?, changed);
+        assert_eq!(restored.stamp, tags::stamp(&p)?);
+        assert!(!previous.exists());
+        assert_eq!(
+            fs::read_dir(status.folder)?.count(),
+            fs::read_dir(&songs)?.count()
+        );
     }
     for name in [
         "cover.jpg",
@@ -101,6 +130,7 @@ fn roundtrip() -> anyhow::Result<()> {
     assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 0);
     assert_eq!(fs::read_to_string(&lib.cache)?, "[]");
     assert!(songs.join("静音.mp3").exists());
+    backups::failures(&root, &songs.join("静音.flac"))?;
     Ok(())
 }
 #[test]

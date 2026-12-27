@@ -1,3 +1,4 @@
+import { BackupPreference } from "./BackupPreference";
 import { WindowControls } from "./WindowControls";
 import { text as tr, message } from "./locale";
 import { useEffect, useState, useRef } from "react";
@@ -172,20 +173,20 @@ function App() {
       setBusy(false);
     }
   }
-  async function save() {
+  async function save(backup?: string) {
     if (!draft || !track || writing) return;
     write(true);
     ++serial.current;
     try {
-      const next = await api.save(
-        track,
-        patch,
-        artChanged ? draft.cover : undefined,
-      );
+      const next = backup
+        ? await api.restore(track, backup)
+        : await api.save(track, patch, artChanged ? draft.cover : undefined);
       setTrack(next);
       update(next);
       show("");
-      report(tr("标签已保存，原文件已备份"));
+      report(
+        tr(backup ? "已恢复歌曲，当前版本已备份" : "标签已保存，原文件已备份"),
+      );
       setLib(await api.scan());
     } catch (e) {
       show("");
@@ -439,6 +440,12 @@ function App() {
                     }}
                   />
                 </Preference>
+                <BackupPreference
+                  key={track?.path}
+                  path={track?.path}
+                  disabled={dirty || busy || writing}
+                  restore={save}
+                />
                 <UpdatePreference />
               </div>
             </Sheet>
@@ -502,15 +509,17 @@ function App() {
                 {artChanged && (
                   <p>{draft.cover ? tr("更新封面") : tr("移除封面")}</p>
                 )}
-                <p>
-                  {tr("原文件将备份在同一目录，文件名以 .discarium.bak 结尾。")}
-                </p>
+                <p>{tr("每首歌保留写入前的完整文件。可在设置中恢复。")}</p>
               </div>
               <footer>
                 <button disabled={writing} onClick={() => show("")}>
                   {tr("取消")}
                 </button>
-                <button disabled={writing} className="primary" onClick={save}>
+                <button
+                  disabled={writing}
+                  className="primary"
+                  onClick={() => save()}
+                >
                   {writing ? tr("正在保存…") : tr("确认写入")}
                 </button>
               </footer>

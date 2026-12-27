@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod backups;
 mod catalogs;
 mod library;
 mod lyrics;
 mod online;
+mod owned;
 mod tags;
 mod updates;
 use anyhow::{Result, ensure};
@@ -94,7 +96,55 @@ async fn save(
     work(move || {
         let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
         library.check(&path)?;
-        tags::write(&path, &stamp, &patch, cover.as_deref())
+        library.journal()?.replace(&path, &stamp, |tmp| {
+            tags::edit(tmp, &patch, cover.as_deref())
+        })
+    })
+    .await
+}
+#[tauri::command]
+async fn backup_status(
+    state: tauri::State<'_, Shared>,
+    path: Option<PathBuf>,
+    action: String,
+) -> Result<backups::Status, String> {
+    let shared = state.inner().clone();
+    work(move || {
+        let folder = if action == "choose" {
+            rfd::FileDialog::new().pick_folder()
+        } else {
+            None
+        };
+        let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+        let mut journal = library.journal()?;
+        if let Some(parent) = &folder {
+            let target = parent.canonicalize()?.join("Discarium").join("backups");
+            for root in library.roots()? {
+                if let Ok(root) = root.canonicalize() {
+                    ensure!(!target.starts_with(root), "请选择音乐目录以外的位置");
+                }
+            }
+        }
+        if folder.is_some() || action == "default" {
+            journal.configure(library.home()?, folder)?;
+        }
+        journal.status(path.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn restore_backup(
+    state: tauri::State<'_, Shared>,
+    path: PathBuf,
+    stamp: String,
+    backup: PathBuf,
+) -> Result<Track, String> {
+    let shared = state.inner().clone();
+    work(move || {
+        let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+        library.check(&path)?;
+        library.journal()?.restore(&path, &stamp, &backup)
     })
     .await
 }
@@ -211,6 +261,8 @@ fn main() {
             open_track,
             allow_preview,
             save,
+            backup_status,
+            restore_backup,
             search,
             fetch_cover,
             fetch_lyrics,

@@ -42,9 +42,12 @@ pub struct Track {
 }
 
 pub fn stamp(path: &Path) -> Result<String> {
-    let m = path.metadata()?;
+    let file = fs::File::open(path)?;
+    let m = file.metadata()?;
     Ok(format!(
-        "{}-{}",
+        "{}-{}-{}-{}",
+        crate::owned::change_time(&file)?,
+        crate::owned::identity(&file)?,
         m.len(),
         m.modified()?.duration_since(UNIX_EPOCH)?.as_nanos()
     ))
@@ -141,20 +144,8 @@ pub fn read(path: &Path, summary: bool) -> Result<Track> {
     })
 }
 
-pub fn write(path: &Path, expected: &str, patch: &Fields, cover: Option<&str>) -> Result<Track> {
-    ensure!(stamp(path)? == expected, "文件已在其他地方修改，请重新扫描");
-    ensure!(!path.metadata()?.permissions().readonly(), "文件为只读");
-    let dir = path.parent().context("没有上级文件夹")?;
-    let tmp = tempfile::Builder::new()
-        .prefix(".discarium-")
-        .suffix(&format!(
-            ".{}",
-            path.extension().unwrap_or_default().to_string_lossy()
-        ))
-        .tempfile_in(dir)?
-        .into_temp_path();
-    fs::copy(path, &tmp)?;
-    let (mut tag, _) = read_tag(&tmp)?;
+pub fn edit(tmp: &Path, patch: &Fields, cover: Option<&str>) -> Result<Track> {
+    let (mut tag, _) = read_tag(tmp)?;
     for (name, value) in patch {
         let key = KEYS.iter().find(|(n, _)| n == name).context("未知标签")?.1;
         let actual = key_for(&tag, key);
@@ -178,8 +169,8 @@ pub fn write(path: &Path, expected: &str, patch: &Fields, cover: Option<&str>) -
             tag.push_picture(pic);
         }
     }
-    tag.save_to_path(&tmp, WriteOptions::default())?;
-    let mut verified = read(&tmp, false)?;
+    tag.save_to_path(tmp, WriteOptions::default())?;
+    let verified = read(tmp, false)?;
     for (name, value) in patch {
         ensure!(
             verified
@@ -194,19 +185,5 @@ pub fn write(path: &Path, expected: &str, patch: &Fields, cover: Option<&str>) -
     if let Some(data) = cover {
         ensure!(verified.cover == data, "封面回读不一致，未写入原文件")
     }
-    ensure!(stamp(path)? == expected, "原文件已变化，请重新扫描");
-    // Keep the original independently recoverable even if a future decoder drops unknown frames.
-    let mut backup = path.as_os_str().to_owned();
-    backup.push(format!(".{expected}.discarium.bak"));
-    fs::hard_link(path, &backup)
-        .or_else(|_| {
-            let mut out = fs::File::create_new(&backup)?;
-            std::io::copy(&mut fs::File::open(path)?, &mut out)?;
-            out.sync_all()
-        })
-        .context("备份失败，未写入原文件")?;
-    tmp.persist(path)?;
-    verified.path = path.to_string_lossy().into_owned();
-    verified.stamp = stamp(path)?;
     Ok(verified)
 }
