@@ -281,6 +281,9 @@ export function Lookup({
             {candidate.credit && (
               <small className="credit">{candidate.credit}</small>
             )}
+            {/x-translation/.test(candidate.fields.lyrics) && (
+              <small>{tr("原文和翻译")} · TTML</small>
+            )}
             <LyricCode value={candidate.fields.lyrics} />
             <footer>
               <small>

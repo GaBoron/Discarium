@@ -286,7 +286,9 @@ pub fn fetch(id: &str, source: &str) -> Result<String> {
                         ("g_tk", "5381"),
                     ]),
             )?;
-            decode(&text(&v["lyric"]))?
+            let original = decode(&text(&v["lyric"]))?;
+            let translated = decode(&text(&v["trans"])).unwrap_or_default();
+            crate::lyrics::with_translation(&original, &translated)
         }
         "酷狗音乐" => {
             let data = json(

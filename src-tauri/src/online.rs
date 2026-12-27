@@ -132,7 +132,11 @@ pub fn lyrics(id: u64) -> Result<String> {
     let response = client()?
         .get("https://music.163.com/api/song/lyric")
         .header("Referer", "https://music.163.com/")
-        .query(&[("id", id.to_string()), ("lv", "-1".into())])
+        .query(&[
+            ("id", id.to_string()),
+            ("lv", "-1".into()),
+            ("tv", "-1".into()),
+        ])
         .send()?
         .error_for_status()?;
     let json: Value = serde_json::from_reader(response.take(2 * 1024 * 1024))?;
@@ -144,7 +148,10 @@ pub fn extract_lyrics(json: &Value) -> Result<String> {
     ensure!(json["nolyric"] != true, "这首歌是纯音乐");
     let lyrics = json["lrc"]["lyric"].as_str().unwrap_or_default();
     ensure!(!lyrics.trim().is_empty(), "暂无可用歌词，请选择其他版本");
-    Ok(lyrics.to_owned())
+    Ok(crate::lyrics::with_translation(
+        lyrics,
+        json["tlyric"]["lyric"].as_str().unwrap_or_default(),
+    ))
 }
 
 pub(crate) fn allowed_cover(u: &reqwest::Url) -> bool {

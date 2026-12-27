@@ -2,6 +2,8 @@
 mod catalogs;
 #[path = "../src-tauri/src/library.rs"]
 mod library;
+#[path = "../src-tauri/src/lyrics.rs"]
+mod lyrics;
 #[path = "../src-tauri/src/online.rs"]
 mod online;
 #[path = "../src-tauri/src/tags.rs"]
@@ -120,6 +122,17 @@ fn lyric_response() {
         online::extract_lyrics(&json!({"code":200,"lrc":{"lyric":text}})).unwrap(),
         text
     );
+    let bilingual = online::extract_lyrics(&json!({
+        "code":200,
+        "lrc":{"lyric":"[00:00.00]A\n[00:01.25]B"},
+        "tlyric":{"lyric":"[00:01.250]乙\n[00:02.00]丙"}
+    }))
+    .unwrap();
+    let doc = lyrics::parse(&bilingual).unwrap();
+    assert_eq!(doc.lines.len(), 2);
+    assert_eq!(doc.lines[0].translation, "");
+    assert_eq!(doc.lines[1].translation, "乙");
+    assert_eq!(lyrics::with_translation(text, "[00:04]甲"), text);
     for invalid in [
         json!({"code":200,"nolyric":true}),
         json!({"code":200,"lrc":{"lyric":" "}}),
