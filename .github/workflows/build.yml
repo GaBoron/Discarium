@@ -1,0 +1,159 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 45
+    outputs:
+      installer-name: ${{ steps.artifact.outputs.name }}
+      installer-url: ${{ steps.upload.outputs.artifact-url }}
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Set up Rust MSVC
+        run: rustup default stable-x86_64-pc-windows-msvc
+
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-x64-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-x64-cargo-
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run check
+
+      - name: Frontend model tests
+        run: node --test test/model.mjs
+
+      - name: Compile frontend
+        run: npm run build
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked
+
+      - name: Set up FFmpeg for synthetic audio fixtures
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          ffmpeg -version
+
+      - name: Audio write and recovery integration test
+        run: |
+          $env:DISCARIUM_TEST_DIR = Join-Path ([IO.Path]::GetTempPath()) ('discarium-' + [guid]::NewGuid())
+          cargo test --manifest-path src-tauri/Cargo.toml --release --locked --test library roundtrip -- --ignored --exact
+
+      - name: Build NSIS installer
+        run: npm run package -- --ci -- --locked
+
+      - name: Prepare preview artifact
+        id: artifact
+        run: |
+          $sha = (git rev-parse --short=7 HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{7,40}$') { throw 'Invalid build commit' }
+          $installers = @(Get-ChildItem -LiteralPath 'src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File)
+          if ($installers.Count -ne 1 -or $installers[0].Length -le 0) { throw 'Expected exactly one non-empty NSIS installer' }
+          New-Item -ItemType Directory -Path 'ci-artifacts' | Out-Null
+          $name = "Discarium-$sha"
+          Copy-Item -LiteralPath $installers[0].FullName -Destination "ci-artifacts/$name.exe"
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "path=ci-artifacts/$name.exe" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v7
+        id: upload
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ steps.artifact.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  pr-report:
+    name: Publish PR artifact
+    needs: windows-x64
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Publish verification report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          INSTALLER_NAME: ${{ needs.windows-x64.outputs.installer-name }}
+          INSTALLER_URL: ${{ needs.windows-x64.outputs.installer-url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$INSTALLER_NAME" =~ ^Discarium-[0-9a-f]{7,40}$ ]]
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          [[ "$INSTALLER_URL" == "$run_url/artifacts/"* ]]
+          endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          current_head=$(gh api "$endpoint" --jq '.head.sha')
+          if [[ "$current_head" != "$PR_HEAD" ]]; then
+            echo 'PR has advanced; skip the outdated report.'
+            exit 0
+          fi
+          report=$(cat <<EOF
+          ## Windows x64 构建与验收
+
+          本次构建、测试与 NSIS 安装包均已通过。
+
+          - PR 提交：\`$PR_HEAD\`
+          - 实际构建提交（合并预览）：\`$GITHUB_SHA\`
+          - [下载 $INSTALLER_NAME.exe（ZIP）]($INSTALLER_URL) · 保留 14 天
+          - [查看完整 Actions 运行及测试日志]($run_url)
+
+          ### 验证范围
+
+          | 检查 | 结果 |
+          | --- | --- |
+          | 前端格式、模型测试、TypeScript/Vite 构建 | 通过 |
+          | Rust 离线测试 | 通过 |
+          | FFmpeg 静音样例标签写入与备份恢复回归 | 通过 |
+          | Windows x64 NSIS 打包 | 通过 |
+
+          未运行实时在线服务测试或交互式 Windows UI 验收。此安装包为预览产物，不是正式 Release。
+          EOF
+          )
+          gh api --method PUT -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "$endpoint/artifacts/windows-build-and-test" \
+            -f "body=$report" -f "commit_oid=$PR_HEAD" --jq '{id, name, commit_oid}'

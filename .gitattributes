@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Keep frontend files in LF on Windows as expected by Prettier.
+ui/** text eol=lf
