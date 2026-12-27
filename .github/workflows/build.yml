@@ -1,0 +1,100 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-x64:
+    name: Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Set up Rust MSVC
+        run: rustup default stable-x86_64-pc-windows-msvc
+
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ runner.os }}-x64-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-x64-cargo-
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run check
+
+      - name: Frontend model tests
+        run: node --test test/model.mjs
+
+      - name: Compile frontend
+        run: npm run build
+
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked
+
+      - name: Set up FFmpeg for synthetic audio fixtures
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          ffmpeg -version
+
+      - name: Audio write and recovery integration test
+        run: |
+          $env:DISCARIUM_TEST_DIR = Join-Path ([IO.Path]::GetTempPath()) ('discarium-' + [guid]::NewGuid())
+          cargo test --manifest-path src-tauri/Cargo.toml --release --locked --test library roundtrip -- --ignored --exact
+
+      - name: Build NSIS installer
+        run: npm run package -- --ci -- --locked
+
+      - name: Prepare preview artifact
+        id: artifact
+        run: |
+          $sha = (git rev-parse --short=7 HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $sha -notmatch '^[0-9a-f]{7,40}$') { throw 'Invalid build commit' }
+          $installers = @(Get-ChildItem -LiteralPath 'src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File)
+          if ($installers.Count -ne 1 -or $installers[0].Length -le 0) { throw 'Expected exactly one non-empty NSIS installer' }
+          New-Item -ItemType Directory -Path 'ci-artifacts' | Out-Null
+          $name = "Discarium-$sha"
+          Copy-Item -LiteralPath $installers[0].FullName -Destination "ci-artifacts/$name.exe"
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "path=ci-artifacts/$name.exe" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: ${{ steps.artifact.outputs.path }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
