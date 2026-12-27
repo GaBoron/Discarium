@@ -235,8 +235,12 @@ article > header b {
 }
 .search {
   position: relative;
-  padding: 4px 13px 6px 16px;
+  padding: 4px 16px 6px;
   gap: 5px;
+}
+aside header > button:last-child,
+.search > button {
+  flex: 0 0 38px;
 }
 .search label {
   display: flex;
