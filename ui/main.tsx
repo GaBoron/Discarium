@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { api, diff, mb, file, names, type Library, type Track } from "./model";
 import { spring, Sheet } from "./parts";
+import { Picker } from "./Picker";
 import { Sidebar } from "./Sidebar";
 import { Editor } from "./Editor";
 import { Lookup } from "./Lookup";
@@ -29,7 +30,10 @@ import "./style.css";
 import { focusCover } from "./coverMotion";
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 const win = getCurrentWindow();
+document.documentElement.dataset.theme =
+  localStorage.getItem("theme") || "light";
 function App() {
+  const [theme, setTheme] = useState(document.documentElement.dataset.theme);
   const [lib, setLib] = useState<Library>({
     roots: [],
     tracks: [],
@@ -350,6 +354,20 @@ function App() {
               close={() => show("")}
             >
               <div className="scroll">
+                <div className="line preference">
+                  <b>外观</b>
+                  <Picker
+                    label="外观"
+                    value={theme === "dark" ? "深色" : "浅色"}
+                    options={["浅色", "深色"]}
+                    onChange={(v) => {
+                      const mode = v === "深色" ? "dark" : "light";
+                      setTheme(mode);
+                      document.documentElement.dataset.theme = mode;
+                      localStorage.setItem("theme", mode);
+                    }}
+                  />
+                </div>
                 <h3>曲库缓存 · {mb(lib.bytes)}</h3>
                 <p>{lib.cache}</p>
                 <p>

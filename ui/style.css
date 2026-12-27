@@ -3,7 +3,15 @@
     14px "Segoe UI Variable Text",
     "Microsoft YaHei UI",
     sans-serif;
-  color: #202124;
+  color: var(--ink);
+  --surface: white;
+  --ink: #202124;
+  --label: #55585f;
+  --field: #f0f1f4;
+  --over: #1014250c;
+  --active: #e0e0e2;
+  --tint: #e5eeff;
+  --danger: #bd273a;
   --blue: #2463f6;
   --soft: #f6f6f7;
   --line: #e5e5e7;
@@ -61,7 +69,7 @@ button {
     opacity 0.2s;
 }
 button:hover:not(:disabled) {
-  background-color: #1014250c;
+  background-color: var(--over);
 }
 button:active:not(:disabled) {
   scale: 0.965;
@@ -157,7 +165,7 @@ aside,
   width: 100%;
 }
 .rail button[aria-pressed="true"] {
-  background: #dfdfe1;
+  background: var(--active);
 }
 .rail svg {
   width: 21px;
@@ -235,7 +243,7 @@ article > header b {
   align-items: center;
   padding: 0 10px;
   gap: 6px;
-  background: #eaeaeb;
+  background: var(--field);
   height: 34px;
   border-radius: 10px;
   flex: 1;
@@ -244,7 +252,7 @@ article > header b {
     box-shadow 0.2s;
 }
 .search label:focus-within {
-  background: white;
+  background: var(--surface);
   box-shadow: 0 0 0 2px #2463f68c;
 }
 .search label svg {
@@ -254,7 +262,7 @@ article > header b {
 .search button[aria-pressed="true"],
 aside header button[aria-pressed="true"] {
   color: var(--blue);
-  background: #e2ebff;
+  background: var(--tint);
 }
 .search input {
   background: none;
@@ -268,7 +276,7 @@ aside header button[aria-pressed="true"] {
   right: 12px;
   border: 1px solid var(--line);
   box-shadow: 0 10px 32px #121a3626;
-  background: white;
+  background: var(--surface);
   padding: 6px;
   border-radius: 14px;
   transform-origin: top right;
@@ -323,7 +331,7 @@ aside header button[aria-pressed="true"] {
   margin-inline-start: 30px;
 }
 .tracks[data-multi="true"] .row[aria-pressed="true"] {
-  background: #e2eaff;
+  background: var(--tint);
 }
 .row > small {
   align-self: flex-start;
@@ -341,7 +349,7 @@ aside header button[aria-pressed="true"] {
 .highlight {
   position: absolute;
   inset: 0;
-  background: #e0e0e2;
+  background: var(--active);
   z-index: -1;
   border-radius: inherit;
 }
@@ -404,11 +412,11 @@ aside footer button {
   box-shadow: 0 4px 12px #2463f630;
 }
 .pale {
-  background: #edf3ff;
-  color: #1959eb;
+  background: var(--tint);
+  color: var(--blue);
 }
 .pale:hover:not(:disabled) {
-  background: #dce8ff;
+  background: var(--active);
 }
 .primary svg,
 .pale svg {
@@ -419,7 +427,7 @@ aside footer button {
 article,
 .editor {
   overflow: hidden;
-  background: white;
+  background: var(--surface);
   --pad: clamp(24px, 3.3vw, 58px);
 }
 .hero {
@@ -479,8 +487,8 @@ h1 {
 }
 .info strong {
   font-size: 11px;
-  color: #535965;
-  background: #eff0f3;
+  color: var(--label);
+  background: var(--field);
   border-radius: 5px;
   padding: 3px 6px;
 }
@@ -523,7 +531,7 @@ nav i {
 .fields label {
   font-size: 13px;
   font-weight: 500;
-  color: #55585f;
+  color: var(--label);
   transition: color 0.2s;
 }
 .fields label:focus-within {
@@ -535,11 +543,11 @@ nav i {
 textarea,
 form input {
   display: block;
-  background: #f4f5f7;
+  background: var(--field);
   border-radius: 9px;
   width: 100%;
   padding: 10px 13px;
-  color: #21232a;
+  color: var(--ink);
   resize: none;
   line-height: 21px;
   font-size: 14px;
@@ -555,11 +563,11 @@ textarea {
   max-height: 150px;
 }
 textarea:hover {
-  background: #edeef1;
+  background: var(--over);
 }
 textarea:focus,
 form input:focus {
-  background: white;
+  background: var(--surface);
   box-shadow: 0 0 0 2px #6494ff;
 }
 ::placeholder {
@@ -601,7 +609,7 @@ dialog::backdrop {
 }
 .sheet {
   position: absolute;
-  background: white;
+  background: var(--surface);
   box-shadow: 0 12px 55px #111a3926;
   display: flex;
   flex-direction: column;
@@ -648,7 +656,7 @@ dialog::backdrop {
 .picker > button {
   font-size: 13px;
   justify-content: space-between;
-  background: #f4f5f7;
+  background: var(--field);
   min-width: 172px;
   height: 41px;
 }
@@ -676,7 +684,7 @@ dialog::backdrop {
 }
 .picker [aria-selected="true"] {
   color: var(--blue);
-  background: #edf3ff;
+  background: var(--tint);
 }
 .picker.compact > button {
   min-width: 0;
@@ -732,7 +740,7 @@ dialog::backdrop {
   box-shadow: none;
 }
 .error {
-  color: #bd273a;
+  color: var(--danger);
 }
 .toast {
   position: absolute;
@@ -876,7 +884,7 @@ body:has(> .cover-flight) .sleeve {
 }
 .cues [aria-pressed="true"],
 .cues [aria-pressed="true"]:hover:not(:disabled) {
-  background: #edf3ff;
+  background: var(--tint);
   color: var(--blue);
 }
 .cues [aria-pressed="true"] small {
@@ -903,4 +911,62 @@ body:has(> .cover-flight) .sleeve {
 .lookup-error {
   max-height: 88px;
   overflow: auto;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #edf0f6;
+  --label: #c1c6d1;
+  --surface: #191b20;
+  --soft: #21242a;
+  --line: #363940;
+  --field: #2c3038;
+  --over: #ffffff14;
+  --active: #393e49;
+  --tint: #263958;
+  --grey: #a3abba;
+  --blue: #85adff;
+  --danger: #ff8c9b;
+}
+body {
+  background: var(--surface);
+}
+[data-theme="dark"] :is(.logo, .primary, .checked, .record svg) {
+  background: #3065dc;
+}
+[data-theme="dark"] .primary:disabled {
+  background: #353942;
+  color: #999fac;
+}
+[data-theme="dark"] .lyric-code {
+  --syntax-time: #82bcff;
+  --syntax-mark: #da9dfa;
+  --syntax-value: #78dbc0;
+}
+[data-theme="dark"] .scroll {
+  scrollbar-color: #fff3 transparent;
+}
+.preference {
+  justify-content: space-between;
+  margin: 12px 0;
+}
+.preference:first-child {
+  margin-top: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body,
+  article,
+  .editor,
+  .rail,
+  aside,
+  .sheet,
+  .menu,
+  .lyric-code,
+  .search label,
+  .highlight {
+    transition:
+      background-color 0.22s,
+      color 0.22s,
+      border-color 0.22s;
+  }
 }
