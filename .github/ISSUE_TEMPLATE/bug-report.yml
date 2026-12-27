@@ -1,0 +1,69 @@
+name: 问题报告
+description: 报告崩溃、异常行为或功能错误
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先搜索已有 Issue，并在可能的情况下更新到最新正式版后复现。截图、日志及路径请隐去私人信息。
+  - type: input
+    id: version
+    attributes:
+      label: Discarium 版本
+      description: 可在「设置」中查看当前版本。
+      placeholder: 例如 v0.1.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 系统环境
+      placeholder: 例如 Windows 11 24H2 x64
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及功能
+      options:
+        - 曲库扫描与列表
+        - 标签或封面编辑与保存
+        - 在线匹配或歌词搜索
+        - 歌词格式转换与导出
+        - 歌词制作与打轴
+        - 安装、启动与更新
+        - 界面、设置与其他
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+      description: 说明从哪里开始、进行了哪些操作，以及是否能稳定复现。
+      placeholder: |
+        1. 打开……
+        2. 选择……
+        3. 点击……
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际表现
+      placeholder: 实际发生了什么？如有错误提示，请复制原文。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期表现
+      placeholder: 正常情况下应该发生什么？
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: 补充信息
+      description: 可提供音频扩展名、歌词格式、错误日志或截图；无需上传整首歌曲。
+    validations:
+      required: false
