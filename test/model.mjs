@@ -160,3 +160,31 @@ test("explicit releases and annotated rests leave gaps", () => {
   const released = stamp({ ...marked, word: 1 }, 250);
   assert.equal(released.lines[0].words[0].end, 200);
 });
+
+import { lyricUnits, splitLines } from "../ui/score.ts";
+
+test("automatic splitting preserves mixed scripts, punctuation and timing boundaries", () => {
+  const text = "「你好！」 Don't café e\u0301lan かな 한글👩‍💻";
+  assert.deepEqual(lyricUnits(text), [
+    "「你",
+    "好！」 ",
+    "Don't ",
+    "café ",
+    "e\u0301lan ",
+    "か",
+    "な ",
+    "한",
+    "글",
+    "👩‍💻",
+  ]);
+  const cue = { ...newCue("甲乙"), translation: "A" };
+  cue.words[0] = { text: "甲乙", start: 123, end: 500 };
+  const [split] = splitLines([cue]);
+  assert.deepEqual(split.words, [
+    { text: "甲", start: 123, end: null },
+    { text: "乙", start: null, end: 500 },
+  ]);
+  assert.equal(split.translation, "A");
+  assert.equal(splitLines([split])[0], split);
+  assert.equal(cue.words.length, 1);
+});

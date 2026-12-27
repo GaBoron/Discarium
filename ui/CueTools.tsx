@@ -22,6 +22,7 @@ import {
   splitWord,
   updateWord,
   segment,
+  lyricUnits,
   wordsOf,
   untimed,
   type Score,
@@ -54,8 +55,7 @@ export function CueTools({
     else edit(splitWord(score, Array.from(token.text)[0]?.length ?? 0));
   }
   function split() {
-    const units = wordsOf(cue).match(/[A-Za-z0-9'’]+\s*|\S\s*/gu);
-    if (units) edit(segment(score, units));
+    edit(segment(score, lyricUnits(wordsOf(cue))));
   }
   return (
     <>
@@ -177,7 +177,11 @@ export function CueTools({
         >
           <TimerReset />
         </button>
-        <button onClick={split} aria-label={tr("重新分词")}>
+        <button
+          disabled={words.some((w) => w.rest)}
+          onClick={split}
+          aria-label={tr("重新分词")}
+        >
           {tr("分词")}
         </button>
         <button

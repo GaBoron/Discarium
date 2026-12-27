@@ -21,12 +21,13 @@ export function ImportText({
 }: {
   initial: string;
   close: () => void;
-  read: (value: string) => void;
+  read: (value: string, split: boolean) => void;
   apply: (lines: Cue[]) => void;
   error: string;
   busy: boolean;
 }) {
   const [input, write] = useState(initial);
+  const [autoSplit, toggleSplit] = useState(true);
   const [marked, enable] = useState(false);
   const [layout, set] = useState<Layout>("single");
   const [stacked, stack] = useState(false);
@@ -52,6 +53,14 @@ export function ImportText({
           {tr("带标记的纯文本")}
         </button>
         <div className="grow" />
+        {!marked && (
+          <button
+            aria-pressed={autoSplit}
+            onClick={() => toggleSplit(!autoSplit)}
+          >
+            {tr("自动分词")}
+          </button>
+        )}
         {marked && (
           <Picker
             label={tr("文本排列")}
@@ -141,7 +150,7 @@ export function ImportText({
                     beats,
                   ),
                 )
-              : read(input)
+              : read(input, autoSplit)
           }
         >
           {tr("开始打点")}

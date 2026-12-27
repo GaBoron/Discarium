@@ -1,4 +1,11 @@
-import { useEffect, useReducer, useState, useRef } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useReducer,
+  useState,
+  useRef,
+} from "react";
 import {
   ArrowLeft,
   Check,
@@ -26,7 +33,7 @@ import {
   newCue,
   shift,
   stamp,
-  wordsOf,
+  splitLines,
   type Score,
 } from "./score";
 import { clock } from "./lrc";
@@ -85,10 +92,10 @@ export function Studio({
   function patch(p: Partial<Cue>) {
     edit(replaceCue(now, { ...cue, ...p }));
   }
-  function select(line: number, word = 0) {
+  const select = useCallback((line: number, word = 0) => {
     lastMarked.current = undefined;
-    dispatch({ type: "select", score: { ...now, line, word } });
-  }
+    dispatch({ type: "select", line, word });
+  }, []);
   function undo() {
     report("");
     lastMarked.current = undefined;
@@ -96,8 +103,8 @@ export function Studio({
   }
   useEffect(() => {
     active.current?.scrollIntoView({ block: "nearest" });
-  }, [line, lines.length]);
-  async function read(text: string, first = false) {
+  }, [line, word, lines]);
+  async function read(text: string, first = false, autoSplit = true) {
     if (!text.trim()) {
       if (!first) write("");
       return;
@@ -108,7 +115,8 @@ export function Studio({
       const doc = await parseLyrics(text);
       const score = {
         ...blank,
-        lines: doc.lines,
+        lines:
+          autoSplit && doc.format === "TXT" ? splitLines(doc.lines) : doc.lines,
         metadata: doc.metadata?.length ? doc.metadata : undefined,
       };
       dispatch({ type: first ? "load" : "edit", score });
@@ -241,6 +249,17 @@ export function Studio({
               {tr("歌词文本")} · {lines.length}
             </b>
             <button
+              disabled={busy || !cue}
+              data-tip={tr("仅拆分尚未分词的行")}
+              onClick={() => {
+                const next = splitLines(lines);
+                if (next.some((c, i) => c !== lines[i]))
+                  edit({ ...now, lines: next });
+              }}
+            >
+              {tr("全曲分词")}
+            </button>
+            <button
               aria-label={tr("搜索歌词")}
               disabled={busy}
               onClick={() => lookup(true)}
@@ -256,24 +275,15 @@ export function Studio({
           </div>
           <div className="scroll">
             {lines.map((c, i) => (
-              <button
+              <CueRow
                 key={i}
-                ref={i === line ? active : null}
-                aria-pressed={i === line}
-                onClick={() => select(i)}
-                onDoubleClick={() => {
-                  const ms = c.words[0].start;
-                  if (ms != null) seek({ ms });
-                }}
-              >
-                <small>{showTime(c.words[0].start)}</small>
-                <span className="grow">
-                  <b>{wordsOf(c) || tr("未填写")}</b>
-                  {c.translation && <small>{c.translation}</small>}
-                </span>
-                {c.bg && <small>BG</small>}
-                {c.duet && <small>V2</small>}
-              </button>
+                cue={c}
+                index={i}
+                word={i === line ? word : -1}
+                active={active}
+                select={select}
+                seek={seek}
+              />
             ))}
           </div>
           <div className="line offset">
@@ -315,21 +325,6 @@ export function Studio({
                     <Trash2 />
                   </button>
                 </div>
-                <div className="tokens">
-                  {cue.words.map((w, i) => (
-                    <button
-                      key={i}
-                      aria-pressed={i === word}
-                      onClick={() => select(line, i)}
-                      onDoubleClick={() =>
-                        w.start != null && seek({ ms: w.start })
-                      }
-                    >
-                      {w.rest ? tr("空拍") : w.text || tr("未填写")}
-                      <small>{showTime(w.start)}</small>
-                    </button>
-                  ))}
-                </div>
                 <CueTools score={now} edit={edit} />
                 <div className="fields secondary">
                   <label>
@@ -369,44 +364,44 @@ export function Studio({
               </div>
             )}
           </div>
-          <div className="line status-strip">
-            {error ? (
-              <button className="error" onClick={() => report("")}>
-                {error}
-              </button>
-            ) : (
-              <small className="grow">
-                {keyName(keys.play)} · {tr("播放或暂停")}　{tr("双击定位")}
-              </small>
-            )}
-            {missing !== -1 && (
-              <button
-                onClick={() =>
-                  select(missing, lines[missing].words.findIndex(unfinished))
-                }
-              >
-                {tr("下一处未完成")}
-              </button>
-            )}
-          </div>
-          <Transport
-            track={track}
-            cue={cue}
-            word={word}
-            adjust={(key, ms) => edit(updateWord(now, { [key]: ms }))}
-            mark={mark}
-            finish={finish}
-            keys={keys}
-            lines={lines}
-            redo={redo}
-            step={(delta) => {
-              if (lines[line + delta]) select(line + delta);
-            }}
-            undo={undo}
-            jump={jump}
-          />
         </section>
       </div>
+      <div className="line status-strip">
+        {error ? (
+          <button className="error" onClick={() => report("")}>
+            {error}
+          </button>
+        ) : (
+          <small className="grow">
+            {keyName(keys.play)} · {tr("播放或暂停")}　{tr("双击定位")}
+          </small>
+        )}
+        {missing !== -1 && (
+          <button
+            onClick={() =>
+              select(missing, lines[missing].words.findIndex(unfinished))
+            }
+          >
+            {tr("下一处未完成")}
+          </button>
+        )}
+      </div>
+      <Transport
+        track={track}
+        cue={cue}
+        word={word}
+        adjust={(key, ms) => edit(updateWord(now, { [key]: ms }))}
+        mark={mark}
+        finish={finish}
+        keys={keys}
+        lines={lines}
+        redo={redo}
+        step={(delta) => {
+          if (lines[line + delta]) select(line + delta);
+        }}
+        undo={undo}
+        jump={jump}
+      />
       {exporting && (
         <ConvertLyrics
           score={{ format: tr("制作歌词"), lines, metadata }}
@@ -451,7 +446,7 @@ export function Studio({
           initial={input}
           error={error}
           busy={busy}
-          read={read}
+          read={(text, split) => void read(text, false, split)}
           apply={(lines) => {
             edit({ ...blank, lines });
             write(undefined);
@@ -465,3 +460,60 @@ export function Studio({
     </section>
   );
 }
+
+// Only the previous and next active rows need to redraw when timing advances.
+const CueRow = memo(function CueRow({
+  cue: c,
+  index: i,
+  word,
+  active,
+  select,
+  seek,
+}: {
+  cue: Cue;
+  index: number;
+  word: number;
+  active: React.RefObject<HTMLButtonElement | null>;
+  select: (line: number, word?: number) => void;
+  seek: (jump: { ms: number }) => void;
+}) {
+  return (
+    <div className="cue-row" aria-current={word >= 0}>
+      <button
+        className="cue-index"
+        onClick={() => select(i)}
+        onDoubleClick={() => {
+          const ms = c.words[0].start;
+          if (ms != null) seek({ ms });
+        }}
+      >
+        {i + 1}
+        <small>{showTime(c.words[0].start)}</small>
+        {c.bg && <small>BG</small>}
+        {c.duet && <small>V2</small>}
+      </button>
+      <div>
+        <div className="tokens">
+          {c.words.map((w, j) => {
+            const selected = j === word;
+            return (
+              <button
+                key={j}
+                ref={selected ? active : null}
+                aria-pressed={selected}
+                data-timed={w.start != null}
+                data-tip={showTime(w.start)}
+                onClick={() => select(i, j)}
+                onDoubleClick={() => w.start != null && seek({ ms: w.start })}
+              >
+                {w.rest ? tr("空拍") : w.text || tr("未填写")}
+              </button>
+            );
+          })}
+        </div>
+        {c.translation && <small>{c.translation}</small>}
+        {c.roman && <small>{c.roman}</small>}
+      </div>
+    </div>
+  );
+});

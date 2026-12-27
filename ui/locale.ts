@@ -44,6 +44,9 @@ const english: Record<string, string> = {
   文本排列: "Layout",
   "行首 < 表示背景人声，> 表示对唱。":
     "Prefix with < for backing vocals or > for a duet.",
+  全曲分词: "Split all",
+  仅拆分尚未分词的行: "Split only lines without word boundaries",
+  自动分词: "Auto-split plain text",
   分词符: "Word separator",
   分栏符: "Column separator",
   交错行: "Interleaved",

@@ -55,7 +55,7 @@ main.making > :is(aside, article) {
 }
 .score-grid {
   display: grid;
-  grid-template-columns: clamp(265px, 28vw, 395px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) clamp(355px, 35vw, 460px);
   grid-template-rows: minmax(0, 1fr);
 }
 .cue-list {
@@ -67,26 +67,31 @@ main.making > :is(aside, article) {
   padding: 12px 6px;
   gap: 2px;
 }
-.cue-list .scroll button {
-  width: 100%;
-  text-align: left;
-  padding: 13px 10px;
-  gap: 14px;
-  margin-bottom: 2px;
+.cue-row {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 10px 6px;
   border-radius: 12px;
 }
-.cue-list .scroll b {
-  font-weight: 500;
+.cue-row[aria-current="true"] {
+  background: var(--surface);
+}
+.cue-index {
+  flex-direction: column;
+  padding: 3px;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  color: var(--label);
+}
+.cue-row[aria-current="true"] .cue-index {
+  color: var(--blue);
+}
+.cue-row > div > small {
+  margin: 4px 5px 0;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.cue-list .scroll button > small:first-child {
-  width: 58px;
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
-.cue-list .scroll span small {
-  margin-top: 5px;
 }
 .studio button[aria-pressed="true"] {
   background: var(--tint);
@@ -101,36 +106,45 @@ main.making > :is(aside, article) {
 .offset button {
   font-size: 12px;
 }
-.workbench {
-  --inset: clamp(18px, 3vw, 55px);
+.studio {
+  --inset: clamp(14px, 2vw, 32px);
 }
 .inspector {
-  padding: 16px var(--inset);
+  padding: 12px 16px;
+}
+.inspector .boundaries {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 10px;
+}
+.inspector .boundaries label:first-child {
+  grid-column: 1/-1;
+}
+.inspector .boundaries input[type="number"] {
+  width: 100%;
 }
 .tokens {
   display: flex;
-  gap: 7px;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  padding: clamp(12px, 2.2vh, 36px) 0;
+  gap: 4px;
 }
 .tokens button {
-  flex-direction: column;
-  gap: 7px;
-  min-width: 62px;
-  max-width: 100%;
-  overflow-wrap: anywhere;
+  font-size: 18px;
+  padding: 4px 7px;
+  font-weight: 600;
   white-space: pre-wrap;
-  font-size: clamp(21px, 2.1vw, 34px);
-  font-weight: 650;
-  border-radius: 15px;
-  padding: 12px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  scroll-margin-block: 14px;
 }
-.tokens button[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1.5px var(--blue);
+.tokens button[data-timed="true"] {
+  box-shadow: inset 0 -2px var(--active);
 }
-.tokens small,
+.studio .tokens button[aria-pressed="true"] {
+  color: white;
+  background: var(--blue);
+  box-shadow: none;
+}
 .scrub {
   font-variant-numeric: tabular-nums;
 }
@@ -265,9 +279,6 @@ main.making > :is(aside, article) {
   .transport-panel {
     padding-block: 7px;
   }
-  .tokens {
-    padding: 10px 0;
-  }
 }
 @media (max-width: 1080px) {
   .deck button,
@@ -277,9 +288,6 @@ main.making > :is(aside, article) {
   }
   .deck kbd {
     display: none;
-  }
-  .workbench {
-    --inset: 14px;
   }
 }
 .wave i.selected {

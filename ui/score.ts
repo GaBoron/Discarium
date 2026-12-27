@@ -36,6 +36,42 @@ export function segment(score: Score, parts: string[]) {
   words[words.length - 1].end = cue.words.at(-1)!.end;
   return replaceCue(score, { ...cue, words }, 0);
 }
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+// Keep whitespace and punctuation with a singable unit, never on a beat of their own.
+export function lyricUnits(text: string) {
+  const parts: string[] = [];
+  let prefix = "";
+  let inWord = false;
+  for (const { segment: ch } of graphemes.segment(text)) {
+    const separate =
+      /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー\p{Extended_Pictographic}]/u.test(
+        ch,
+      );
+    const letter = /[\p{L}\p{N}]/u.test(ch);
+    if (separate || (letter && !inWord)) {
+      parts.push(prefix + ch);
+      prefix = "";
+    } else if (parts.length) parts[parts.length - 1] += ch;
+    else prefix += ch;
+    inWord = !separate && (letter || (inWord && /['’\-]/u.test(ch)));
+  }
+  return parts.length ? parts : [text];
+}
+
+export function splitLines(lines: Cue[]) {
+  return lines.map((cue) => {
+    if (cue.words.length !== 1 || cue.words[0].rest) return cue;
+    const source = cue.words[0];
+    const parts = lyricUnits(source.text);
+    if (parts.length < 2) return cue;
+    const words = parts.map(untimed);
+    words[0].start = source.start;
+    words[words.length - 1].end = source.end;
+    return { ...cue, words };
+  });
+}
+
 export function stamp(score: Score, ms: number): Score {
   const { line, word, lines } = score;
   const cue = lines[line];
@@ -74,7 +110,8 @@ export function shift(score: Score, delta: number): Score {
 
 type History = { past: Score[]; now: Score; future: Score[] };
 type Action =
-  | { type: "edit" | "select" | "load"; score: Score }
+  | { type: "edit" | "load"; score: Score }
+  | ({ type: "select" } & Selection)
   | { type: "undo" | "redo" };
 export function history(state: History, action: Action): History {
   const { past, now, future } = state;
@@ -82,7 +119,10 @@ export function history(state: History, action: Action): History {
     case "load":
       return { past: [], now: action.score, future: [] };
     case "select":
-      return { ...state, now: action.score };
+      return {
+        ...state,
+        now: { ...now, line: action.line, word: action.word },
+      };
     case "edit":
       return now === action.score
         ? state
