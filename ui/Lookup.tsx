@@ -100,7 +100,7 @@ export function Lookup({
       }}
       origin="bottom"
     >
-      <AnimatePresence mode="wait">
+      <AnimatePresence initial={false} mode="wait">
         {!candidate ? (
           <motion.div
             key="search"

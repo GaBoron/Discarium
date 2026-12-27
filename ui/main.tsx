@@ -37,7 +37,7 @@ function App() {
   });
   const [track, setTrack] = useState<Track>();
   const [draft, update] = useState<Track>();
-  const [dir, direction] = useState(1);
+
   const [panel, show] = useState("");
   const [batch, select] = useState<Track[]>([]);
   const [busy, setBusy] = useState(true);
@@ -63,6 +63,7 @@ function App() {
     answer.current = undefined;
     ask(undefined);
   }
+  const quitting = useRef(false);
   const active = useRef({ dirty, writing, panel, discard });
   active.current = { dirty, writing, panel, discard };
   useEffect(() => {
@@ -79,7 +80,7 @@ function App() {
       if (v.dirty) {
         e.preventDefault();
         Promise.resolve(v.discard(true)).then((ok) => {
-          if (ok) void win.destroy();
+          if (ok) quitting.current = true;
         });
       }
     });
@@ -105,12 +106,6 @@ function App() {
       const next = await api.read(t.path);
       if (id !== serial.current) return;
       focusCover(row);
-      direction(
-        lib.tracks.indexOf(t) <
-          lib.tracks.findIndex((x) => x.path === track?.path)
-          ? -1
-          : 1,
-      );
       setTrack(next);
       update(next);
     } catch (e) {
@@ -229,7 +224,7 @@ function App() {
             <div className="column" inert={busy || writing}>
               <Editor
                 draft={draft}
-                dir={dir}
+
                 update={(t) => {
                   ++serial.current;
                   update((current) => (current?.path === t.path ? t : current));
@@ -415,12 +410,16 @@ function App() {
             </Sheet>
           )}
         </AnimatePresence>
-        <AnimatePresence>
+        <AnimatePresence
+          onExitComplete={() => {
+            if (quitting.current) void win.destroy();
+          }}
+        >
           {question && (
             <Sheet
               key="discard"
               title={question}
-              origin="bottom compact"
+              origin="confirm"
               close={() => respond(false)}
             >
               <footer>

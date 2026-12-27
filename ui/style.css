@@ -810,8 +810,31 @@ select option::checkmark {
   }
 }
 
-.sheet.bottom.compact {
+dialog {
+  overflow: clip;
+  overscroll-behavior: none;
+}
+.sheet.confirm {
+  inset: 0;
+  margin: auto;
+  width: min(420px, 80vw);
+  height: fit-content;
+  border-radius: 20px;
+}
+.sheet.confirm header {
   height: auto;
+  padding: 24px 0;
+}
+.sheet.confirm footer {
+  justify-content: flex-end;
+  border: 0;
+  padding-bottom: 22px;
+}
+.tab-viewport {
+  overflow: clip;
+}
+.panel {
+  background: inherit;
 }
 
 /* Keep both entering and exiting sleeves out of view until the flying art lands. */

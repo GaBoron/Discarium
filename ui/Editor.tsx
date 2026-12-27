@@ -21,7 +21,6 @@ export function Editor({
   lookup,
   makeLyrics,
   report,
-  dir,
 }: {
   draft: Track;
   update: (t: Track) => void;
@@ -31,7 +30,6 @@ export function Editor({
   makeLyrics: () => void;
   lookup: (lyrics?: boolean) => void;
   report: (s: string) => void;
-  dir: number;
 }) {
   const [tab, setTab] = useState(0);
   const [direction, setDirection] = useState(1);
@@ -63,70 +61,63 @@ export function Editor({
   };
   return (
     <div className="editor column">
-      <AnimatePresence mode="popLayout" custom={dir}>
-        <motion.div
-          className="column"
-          key={draft.path}
-          initial={{ opacity: 0, y: dir * 26 }}
-          animate={{ opacity: 1, y: 0 }}
-          variants={{ leave: (d: number) => ({ opacity: 0, y: -d * 22 }) }}
-          exit="leave"
-        >
-          <div className="hero">
-            <button
-              title="管理封面"
-              onClick={() => switchTo(2)}
-              className="sleeve"
+      <div className="column">
+        <div className="hero">
+          <button
+            title="管理封面"
+            onClick={() => switchTo(2)}
+            className="sleeve"
+          >
+            <motion.div
+              key={draft.cover.slice(-80)}
+              initial={{ scale: 0.88, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
             >
-              <motion.div
-                key={draft.cover.slice(-80)}
-                initial={{ scale: 0.88, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-              >
-                <Cover path={draft.path} src={draft.cover} />
-              </motion.div>
-              <span>
-                <PenLine />
-              </span>
-            </button>
-            <div className="grow">
-              <h1 title={title(draft)}>{title(draft)}</h1>
-              <p>
-                {draft.fields.artist || "未知歌手"} ·{" "}
-                {draft.fields.album || "未知专辑"}
-              </p>
-              <div className="info">
-                <strong>{ext}</strong>
-                {[
-                  duration(draft.seconds),
-                  draft.hz ? draft.hz / 1000 + " kHz" : "",
-                  draft.bitrate ? draft.bitrate + " kbps" : "",
-                  mb(draft.size),
-                ]
-                  .filter(Boolean)
-                  .join("  ·  ")}
-              </div>
+              <Cover path={draft.path} src={draft.cover} />
+            </motion.div>
+            <span>
+              <PenLine />
+            </span>
+          </button>
+          <div className="grow">
+            <h1 title={title(draft)}>{title(draft)}</h1>
+            <p>
+              {draft.fields.artist || "未知歌手"} ·{" "}
+              {draft.fields.album || "未知专辑"}
+            </p>
+            <div className="info">
+              <strong>{ext}</strong>
+              {[
+                duration(draft.seconds),
+                draft.hz ? draft.hz / 1000 + " kHz" : "",
+                draft.bitrate ? draft.bitrate + " kbps" : "",
+                mb(draft.size),
+              ]
+                .filter(Boolean)
+                .join("  ·  ")}
             </div>
           </div>
-          <nav>
-            {["基本标签", "内嵌歌词", "封面"].map((v, i) => (
-              <button
-                key={i}
-                aria-pressed={tab === i}
-                onClick={() => switchTo(i)}
-              >
-                {v}
-                {i === tab && <motion.i layoutId="underline" />}
-              </button>
-            ))}
-          </nav>
-          <AnimatePresence mode="popLayout" custom={direction}>
+        </div>
+        <nav>
+          {["基本标签", "内嵌歌词", "封面"].map((v, i) => (
+            <button
+              key={i}
+              aria-pressed={tab === i}
+              onClick={() => switchTo(i)}
+            >
+              {v}
+              {i === tab && <motion.i layoutId="underline" />}
+            </button>
+          ))}
+        </nav>
+        <div className="column tab-viewport">
+          <AnimatePresence initial={false} mode="popLayout" custom={direction}>
             <motion.div
               className="scroll panel"
               key={tab}
-              initial={{ opacity: 0, x: direction * 34 }}
-              animate={{ opacity: 1, x: 0 }}
-              variants={{ leave: (d: number) => ({ opacity: 0, x: -d * 30 }) }}
+              initial={{ x: direction * 100 + "%" }}
+              animate={{ x: "0%" }}
+              variants={{ leave: (d: number) => ({ x: -d * 100 + "%" }) }}
               exit="leave"
             >
               {tab === 0 ? (
@@ -192,8 +183,8 @@ export function Editor({
               )}
             </motion.div>
           </AnimatePresence>
-        </motion.div>
-      </AnimatePresence>
+        </div>
+      </div>
       <footer>
         <button className="pale" onClick={() => lookup()}>
           <Search />

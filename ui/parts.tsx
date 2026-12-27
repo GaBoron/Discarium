@@ -1,11 +1,10 @@
 import { motion } from "motion/react";
 import { X, Disc3 } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 export const spring = {
-  type: "spring",
-  stiffness: 390,
-  damping: 36,
-  mass: 0.95,
+  type: "tween",
+  duration: 0.26,
+  ease: [0.2, 0.76, 0.24, 1],
 } as const;
 export function Cover({ path, src }: { path: string; src?: string }) {
   let seed = 0;
@@ -38,23 +37,26 @@ export function Sheet({
   origin?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();
   }, []);
   const start =
-    origin === "right"
-      ? { x: "100%" }
-      : origin === "left"
-        ? { x: "-100%" }
-        : { y: "100%" };
+    origin === "confirm"
+      ? { scale: 0.94, y: 8, opacity: 0 }
+      : origin === "right"
+        ? { x: "100%" }
+        : origin === "left"
+          ? { x: "-100%" }
+          : { y: "100%" };
   return (
     <motion.dialog
       ref={ref}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      initial={{ backgroundColor: "rgba(17,27,53,0)" }}
+      animate={{ backgroundColor: "rgba(17,27,53,0.26)" }}
+      exit={{ backgroundColor: "rgba(17,27,53,0)" }}
+      transition={{ duration: 0.22, ease: "easeOut" }}
       onCancel={(e) => {
         e.preventDefault();
         close();
@@ -66,7 +68,7 @@ export function Sheet({
       <motion.section
         className={"sheet " + origin}
         initial={start}
-        animate={{ x: 0, y: 0 }}
+        animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
         exit={start}
         transition={spring}
       >

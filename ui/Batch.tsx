@@ -1,3 +1,4 @@
+import { motion, AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { api, names, title, type Track, type Fields } from "./model";
 import { Sheet, FieldsForm } from "./parts";
@@ -40,38 +41,48 @@ export function Batch({
   }
   return (
     <Sheet title={"批量编辑 · " + items.length + " 首"} close={dismiss}>
-      <div className="scroll">
-        {errors ? (
-          <>
-            <h3>已保存 {items.length - errors.length} 首</h3>
-            {errors.map((v, i) => (
-              <p key={i}>{v}</p>
-            ))}
-          </>
-        ) : review ? (
-          <>
-            <p>下列字段会覆盖所选歌曲的原值。每首歌将在原目录保留一份备份。</p>
-            {Object.entries(changes).map(([k, v]) => (
-              <p key={k}>
-                {names[k]}　<b>{v}</b>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={errors ? "done" : review ? "review" : "form"}
+          className="scroll"
+          initial={{ x: review ? 30 : -30, opacity: 0 }}
+          animate={{ x: 0, opacity: 1 }}
+          exit={{ x: review ? 30 : -30, opacity: 0 }}
+        >
+          {errors ? (
+            <>
+              <h3>已保存 {items.length - errors.length} 首</h3>
+              {errors.map((v, i) => (
+                <p key={i}>{v}</p>
+              ))}
+            </>
+          ) : review ? (
+            <>
+              <p>
+                下列字段会覆盖所选歌曲的原值。每首歌将在原目录保留一份备份。
               </p>
-            ))}
-            <hr />
-            {items.map((t) => (
-              <p key={t.path}>{t.path}</p>
-            ))}
-          </>
-        ) : (
-          <>
-            <p>留空的字段保持原值</p>
-            <FieldsForm
-              keys={names}
-              values={values}
-              change={(k, v) => set({ ...values, [k]: v })}
-            />
-          </>
-        )}
-      </div>
+              {Object.entries(changes).map(([k, v]) => (
+                <p key={k}>
+                  {names[k]}　<b>{v}</b>
+                </p>
+              ))}
+              <hr />
+              {items.map((t) => (
+                <p key={t.path}>{t.path}</p>
+              ))}
+            </>
+          ) : (
+            <>
+              <p>留空的字段保持原值</p>
+              <FieldsForm
+                keys={names}
+                values={values}
+                change={(k, v) => set({ ...values, [k]: v })}
+              />
+            </>
+          )}
+        </motion.div>
+      </AnimatePresence>
       <footer>
         <button
           disabled={busy}

@@ -107,11 +107,18 @@ export function Sidebar({
       <div className="counter">
         {labels[kind]}
         <small>{results.length}</small>
-        {multi && (
-          <button onClick={() => mark(results.map((t) => t.path))}>
-            全选结果
-          </button>
-        )}
+        <AnimatePresence>
+          {multi && (
+            <motion.button
+              initial={{ x: 16, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: 16, opacity: 0 }}
+              onClick={() => mark(results.map((t) => t.path))}
+            >
+              全选结果
+            </motion.button>
+          )}
+        </AnimatePresence>
       </div>
       <motion.div
         className="scroll tracks"
@@ -182,25 +189,34 @@ export function Sidebar({
           </p>
         )}
       </motion.div>
-      {multi && (
-        <footer>
-          <button
-            onClick={() => {
-              select(false);
-              mark([]);
-            }}
+      <AnimatePresence>
+        {multi && (
+          <motion.div
+            style={{ overflow: "hidden", flexShrink: 0 }}
+            initial={{ height: 0 }}
+            animate={{ height: "auto" }}
+            exit={{ height: 0 }}
           >
-            取消
-          </button>
-          <button
-            className="primary"
-            disabled={!selected.length}
-            onClick={() => batch(selected)}
-          >
-            编辑 {selected.length} 首
-          </button>
-        </footer>
-      )}
+            <footer>
+              <button
+                onClick={() => {
+                  select(false);
+                  mark([]);
+                }}
+              >
+                取消
+              </button>
+              <button
+                className="primary"
+                disabled={!selected.length}
+                onClick={() => batch(selected)}
+              >
+                编辑 {selected.length} 首
+              </button>
+            </footer>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </aside>
   );
 }
