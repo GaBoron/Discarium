@@ -44,3 +44,106 @@ fn restart_and_late_results() -> anyhow::Result<()> {
     assert!(s.job(id).is_err());
     Ok(())
 }
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering::SeqCst},
+    },
+    thread,
+    time::{Duration, Instant},
+};
+fn wait_for(mut ready: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !ready() {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[derive(Default)]
+struct Metrics {
+    calls: AtomicUsize,
+    live: AtomicUsize,
+    peak: AtomicUsize,
+}
+struct Mock(Arc<Metrics>);
+impl Processor for Mock {
+    fn process(&self, c: &Claim, r: &Requests) -> Report {
+        let source = format!("source{}", c.item % 3);
+        let load = || {
+            r.fetch(c, &source, c.item.to_string(), Duration::ZERO, || {
+                let live = self.0.live.fetch_add(1, SeqCst) + 1;
+                self.0.peak.fetch_max(live, SeqCst);
+                self.0.calls.fetch_add(1, SeqCst);
+                thread::sleep(Duration::from_millis(2));
+                self.0.live.fetch_sub(1, SeqCst);
+                Ok(c.item)
+            })
+        };
+        assert_eq!(load(), Ok(c.item));
+        assert_eq!(load(), Ok(c.item));
+        (Outcome::Review, json!({"id":c.item}))
+    }
+}
+
+#[test]
+fn thousand_tracks() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let mut db = Store::open(dir.path())?;
+    let songs = songs(1000);
+    let start = Instant::now();
+    let id = db.create(options(), songs)?;
+    let loaded = start.elapsed();
+    let m = Arc::new(Metrics::default());
+    let pool = Pool::new(db, Mock(m.clone()))?;
+    let start = Instant::now();
+    pool.control(id, Action::Start)?;
+    wait_for(|| pool.store().unwrap().job(id).unwrap().state == "completed");
+    let elapsed = start.elapsed();
+    assert_eq!(m.calls.load(SeqCst), 1000);
+    assert!(m.peak.load(SeqCst) <= WORKERS);
+    assert_eq!(pool.store()?.job(id)?.counts["review"], 1000);
+    drop(pool);
+    let start = Instant::now();
+    let mut db = None;
+    wait_for(|| {
+        db = Store::open(dir.path()).ok();
+        db.is_some()
+    });
+    let db = db.unwrap();
+    assert_eq!(db.page(id, 999, 1)?[0].result.as_ref().unwrap()["id"], 1000);
+    println!(
+        "1000 tracks: create {loaded:?}, process+persist {elapsed:?}, peak {}, reopen+last page {:?}",
+        m.peak.load(SeqCst),
+        start.elapsed()
+    );
+    Ok(())
+}
+
+struct Errors(Arc<AtomicUsize>);
+impl Processor for Errors {
+    fn process(&self, c: &Claim, r: &Requests) -> Report {
+        let result = r.fetch(c, "mock", "query".into(), Duration::ZERO, || {
+            match self.0.fetch_add(1, SeqCst) {
+                0 => Err(Failure::Timeout),
+                1 => Err(Failure::RateLimited),
+                _ => Ok(42),
+            }
+        });
+        (Outcome::Temporary, json!({"error":result.err()}))
+    }
+}
+#[test]
+fn pause_stops_backoff() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let pool = Pool::new(Store::open(dir.path())?, Errors(calls.clone()))?;
+    let id = pool.store()?.create(options(), songs(8))?;
+    pool.control(id, Action::Start)?;
+    wait_for(|| calls.load(SeqCst) == 2);
+    pool.control(id, Action::Pause)?;
+    thread::sleep(Duration::from_millis(125));
+    assert_eq!(calls.load(SeqCst), 2);
+    assert_eq!(pool.store()?.job(id)?.counts["pending"], 8);
+    Ok(())
+}
