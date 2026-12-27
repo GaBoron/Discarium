@@ -86,10 +86,12 @@ export function Cover({
   path,
   src,
   fallback,
+  coverState,
 }: {
   path: string;
   src?: string;
   fallback?: string;
+  coverState?: "none" | "ready" | "unreadable" | "pending";
 }) {
   const [failed, setFailed] = useState<string[]>([]);
   const image = [src, fallback].find((url) => url && !failed.includes(url));
@@ -103,6 +105,12 @@ export function Cover({
     "#d95170",
     "#b48c52",
   ][seed % 6];
+  const tip =
+    coverState === "unreadable"
+      ? tr("封面无法预览")
+      : coverState === "pending"
+        ? tr("缩略图暂未生成")
+        : tr("没有封面");
   return image ? (
     <img
       className="art"
@@ -114,11 +122,7 @@ export function Cover({
       alt={tr("专辑封面")}
     />
   ) : (
-    <span
-      className="art placeholder"
-      style={{ color }}
-      data-tip={tr("没有封面")}
-    >
+    <span className="art placeholder" style={{ color }} data-tip={tip}>
       <Disc3 size="61%" strokeWidth={1.35} />
     </span>
   );

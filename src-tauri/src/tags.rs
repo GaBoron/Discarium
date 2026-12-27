@@ -28,12 +28,24 @@ const KEYS: [(&str, ItemKey); 14] = [
     ("lyrics", Lyrics),
 ];
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverState {
+    #[default]
+    None,
+    Ready,
+    Unreadable,
+    Pending,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Track {
     pub path: String,
     pub stamp: String,
     pub fields: Fields,
     pub cover: String,
+    #[serde(rename = "coverState", default)]
+    pub cover_state: CoverState,
     pub seconds: u64,
     pub bitrate: u32,
     pub hz: u32,
@@ -90,7 +102,11 @@ pub fn artwork(bytes: &[u8]) -> Result<String> {
         STANDARD.encode(bytes)
     ))
 }
-fn thumbnail(bytes: &[u8]) -> Result<String> {
+pub fn jpeg_data_url(bytes: &[u8]) -> String {
+    format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes))
+}
+
+pub fn thumbnail_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(8192);
@@ -99,15 +115,25 @@ fn thumbnail(bytes: &[u8]) -> Result<String> {
     let img = reader.decode()?.thumbnail(96, 96).to_rgb8();
     let mut data = vec![];
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut data, 83).encode_image(&img)?;
-    artwork(&data)
+    Ok(data)
 }
-pub fn read(path: &Path, summary: bool) -> Result<Track> {
+
+pub fn thumbnail_from_data_url(data: &str) -> Result<Vec<u8>> {
+    let bytes = STANDARD.decode(data.split_once(',').context("封面数据错误")?.1)?;
+    thumbnail_bytes(&bytes)
+}
+
+fn thumbnail(bytes: &[u8]) -> Result<String> {
+    Ok(jpeg_data_url(&thumbnail_bytes(bytes)?))
+}
+
+pub fn read_summary(path: &Path) -> Result<(Track, Option<Vec<u8>>)> {
     let version = stamp(path)?;
     let (tag, p) = read_tag(path)?;
     let mut fields = Fields::new();
     let embedded = tag.get(key_for(&tag, Lyrics)).is_some();
     for (name, key) in KEYS {
-        if summary && matches!(key, Lyrics | Comment) {
+        if matches!(key, Lyrics | Comment) {
             continue;
         }
         let value = tag
@@ -118,20 +144,59 @@ pub fn read(path: &Path, summary: bool) -> Result<Track> {
             fields.insert(name.into(), value);
         }
     }
-    let cover = picture_index(&tag)
-        .and_then(|i| {
-            let data = tag.pictures()[i].data();
-            if summary {
-                thumbnail(data).ok()
-            } else {
-                artwork(data).ok()
-            }
-        })
-        .unwrap_or_default();
+    let (cover, cover_state, thumb) = match picture_index(&tag) {
+        None => (String::new(), CoverState::None, None),
+        Some(i) => match thumbnail_bytes(tag.pictures()[i].data()) {
+            Ok(jpeg) => (jpeg_data_url(&jpeg), CoverState::Ready, Some(jpeg)),
+            Err(_) => (String::new(), CoverState::Unreadable, None),
+        },
+    };
+    Ok((
+        Track {
+            path: path.to_string_lossy().into_owned(),
+            fields,
+            cover,
+            cover_state,
+            stamp: version,
+            seconds: p.duration().as_secs(),
+            bitrate: p.audio_bitrate().unwrap_or_default(),
+            hz: p.sample_rate().unwrap_or_default(),
+            size: path.metadata()?.len(),
+            embedded,
+        },
+        thumb,
+    ))
+}
+
+pub fn read(path: &Path, summary: bool) -> Result<Track> {
+    if summary {
+        return read_summary(path).map(|(track, _)| track);
+    }
+    let version = stamp(path)?;
+    let (tag, p) = read_tag(path)?;
+    let mut fields = Fields::new();
+    let embedded = tag.get(key_for(&tag, Lyrics)).is_some();
+    for (name, key) in KEYS {
+        let value = tag
+            .get_strings(key_for(&tag, key))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !value.is_empty() {
+            fields.insert(name.into(), value);
+        }
+    }
+    let (cover, cover_state) = match picture_index(&tag) {
+        None => (String::new(), CoverState::None),
+        Some(i) => match artwork(tag.pictures()[i].data()) {
+            Ok(url) => (url, CoverState::Ready),
+            Err(_) => (String::new(), CoverState::Unreadable),
+        },
+    };
     Ok(Track {
         path: path.to_string_lossy().into_owned(),
         fields,
         cover,
+        cover_state,
         stamp: version,
         seconds: p.duration().as_secs(),
         bitrate: p.audio_bitrate().unwrap_or_default(),

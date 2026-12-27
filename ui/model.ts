@@ -16,16 +16,24 @@ export const names: Record<string, string> = {
   lyrics: "内嵌歌词",
 };
 export type Fields = Record<string, string>;
+export type CoverState = "none" | "ready" | "unreadable" | "pending";
 export type Track = {
   path: string;
   stamp: string;
   fields: Fields;
   cover: string;
+  coverState?: CoverState;
   seconds: number;
   bitrate: number;
   hz: number;
   size: number;
   embedded: boolean;
+};
+export type SaveOutcome = {
+  track: Track;
+  summary: Track;
+  bytes: number;
+  warning?: string;
 };
 export type Library = {
   roots: string[];
@@ -80,7 +88,7 @@ export const api = {
     invoke<Library>("scan", { add, remove, rebuild }),
   read: (path: string) => invoke<Track>("open_track", { path }),
   save: (t: Track, patch: Fields, cover?: string) =>
-    invoke<Track>("save", {
+    invoke<SaveOutcome>("save", {
       path: t.path,
       stamp: t.stamp,
       patch,
@@ -110,12 +118,32 @@ export function diff(t: Track, draft: Track) {
     Object.entries(draft.fields).filter(([k, v]) => (t.fields[k] || "") !== v),
   );
 }
+export function hasCover(t: Pick<Track, "cover" | "coverState">) {
+  return t.coverState ? t.coverState !== "none" : Boolean(t.cover);
+}
+export function pickCandidateFields(
+  draft: Pick<Track, "fields" | "cover" | "coverState">,
+  candidate: Pick<Candidate, "fields" | "image">,
+  missing: boolean,
+) {
+  return [
+    ...Object.keys(candidate.fields).filter(
+      (k) => candidate.fields[k] && (!missing || !draft.fields[k]),
+    ),
+    ...(candidate.image && (!missing || !hasCover(draft)) ? ["cover"] : []),
+  ];
+}
+export function mergeTracks(tracks: Track[], updated: Track[]) {
+  if (!updated.length) return tracks;
+  const byPath = new Map(updated.map((t) => [t.path, t]));
+  return tracks.map((t) => byPath.get(t.path) ?? t);
+}
 export function filter(tracks: Track[], query: string, kind: number) {
   const words = query.toLowerCase().trim().split(/\s+/);
   return tracks.filter((t) => {
     if (kind === 1 && t.fields.title && t.fields.artist && t.fields.album)
       return false;
-    if (kind === 2 && t.cover) return false;
+    if (kind === 2 && hasCover(t)) return false;
     if (kind === 3 && t.embedded) return false;
     const text = [file(t.path), ...Object.values(t.fields)]
       .join(" ")

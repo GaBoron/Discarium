@@ -1,5 +1,5 @@
 #[path = "indexes.rs"]
-mod indexes;
+pub mod indexes;
 #[path = "providers.rs"]
 pub mod providers;
 use crate::online::{Candidate, client, text};

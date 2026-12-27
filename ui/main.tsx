@@ -17,7 +17,15 @@ import {
   Folder,
   AudioLines,
 } from "lucide-react";
-import { api, diff, file, names, type Library, type Track } from "./model";
+import {
+  api,
+  diff,
+  file,
+  mergeTracks,
+  names,
+  type Library,
+  type Track,
+} from "./model";
 import { UpdatePreference } from "./UpdatePreference";
 import { spring, Sheet, Preference } from "./parts";
 import { Picker } from "./Picker";
@@ -57,7 +65,9 @@ function App() {
   const [progress, setProgress] = useState<[number, number]>([0, 0]);
   const serial = useRef(0);
   const patch = track && draft ? diff(track, draft) : {};
-  const artChanged = track?.cover !== draft?.cover;
+  const artChanged =
+    track?.cover !== draft?.cover ||
+    (track?.coverState === "unreadable" && draft?.coverState === "none");
   const dirty = Object.keys(patch).length > 0 || artChanged;
   const [question, ask] = useState<string>();
   const answer = useRef<(ok: boolean) => void>(undefined);
@@ -177,22 +187,40 @@ function App() {
     write(true);
     ++serial.current;
     try {
-      const next = await api.save(
+      const result = await api.save(
         track,
         patch,
         artChanged ? draft.cover : undefined,
       );
-      setTrack(next);
-      update(next);
+      setTrack(result.track);
+      update(result.track);
+      setLib((prev) => ({
+        ...prev,
+        tracks: mergeTracks(prev.tracks, [result.summary]),
+        bytes: result.bytes,
+      }));
       show("");
-      report(tr("标签已保存，原文件已备份"));
-      setLib(await api.scan());
+      report(
+        result.warning
+          ? `${tr("标签已保存，原文件已备份")} · ${message(result.warning)}`
+          : tr("标签已保存，原文件已备份"),
+      );
     } catch (e) {
       show("");
       report(message(e));
     } finally {
       write(false);
     }
+  }
+  async function applyBatch(updated: Track[], bytes?: number) {
+    if (!updated.length) return;
+    setLib((prev) => ({
+      ...prev,
+      tracks: mergeTracks(prev.tracks, updated),
+      bytes: bytes ?? prev.bytes,
+    }));
+    const currentHit = track && updated.find((t) => t.path === track.path);
+    if (currentHit) await open(currentHit, true);
   }
   return (
     <MotionConfig transition={spring} reducedMotion="user">
@@ -479,7 +507,7 @@ function App() {
               key={panel}
               items={batch}
               close={() => show("")}
-              refresh={() => scan()}
+              apply={applyBatch}
             />
           )}
           {panel === "save" && draft && (
