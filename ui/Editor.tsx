@@ -85,7 +85,12 @@ export function Editor({
               <PenLine />
             </span>
           </button>
-          <div className="grow track-heading">
+          <motion.div
+            key={draft.path}
+            initial={{ y: 6, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            className="grow track-heading"
+          >
             <h1 data-tip={title(draft)}>{title(draft)}</h1>
             <p>
               {draft.fields.artist || tr("未知歌手")} ·{" "}
@@ -102,7 +107,7 @@ export function Editor({
                 .filter(Boolean)
                 .join("  ·  ")}
             </div>
-          </div>
+          </motion.div>
         </div>
         <nav>
           {[tr("基本标签"), tr("内嵌歌词"), tr("封面")].map((v, i) => (
@@ -128,6 +133,7 @@ export function Editor({
             >
               {tab === 0 ? (
                 <FieldsForm
+                  trackPath={draft.path}
                   values={draft.fields}
                   keys={names}
                   change={change}

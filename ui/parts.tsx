@@ -89,16 +89,37 @@ export function Sheet({
   );
 }
 export function FieldsForm({
+  trackPath,
   values,
   change,
   keys,
 }: {
+  trackPath?: string;
   values: Record<string, string>;
   change: (k: string, v: string) => void;
   keys: Record<string, string>;
 }) {
+  const form = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!trackPath || matchMedia("(prefers-reduced-motion: reduce)").matches)
+      return;
+    const animations = Array.from(
+      form.current!.querySelectorAll("textarea"),
+      (field, i) =>
+        field.animate(
+          [{ color: "transparent" }, { color: getComputedStyle(field).color }],
+          {
+            duration: 210,
+            delay: Math.min(6, Math.floor(i / 2)) * 16,
+            fill: "backwards",
+            easing: "ease-out",
+          },
+        ),
+    );
+    return () => animations.forEach((animation) => animation.cancel());
+  }, [trackPath]);
   return (
-    <div className="fields">
+    <div ref={form} className="fields">
       {Object.entries(keys)
         .filter(([k]) => k !== "lyrics")
         .map(([k, label]) => (
