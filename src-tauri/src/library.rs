@@ -1,9 +1,10 @@
 use crate::tags::{self, CoverState, Fields, Track};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
+    ffi::OsStr,
     fs::{self, OpenOptions},
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
@@ -15,9 +16,13 @@ const INDEX_VERSION: u32 = 2;
 const INDEX_FILE: &str = "index-v2.json";
 const DELTA_FILE: &str = "index-v2.delta.jsonl";
 const THUMBS_DIR: &str = "thumbs";
+const THUMB_PREFIX: &str = "discarium-";
+const THUMB_SUFFIX: &str = ".jpg";
 const MAX_THUMB_BYTES: u64 = 512 * 1024;
 const DELTA_COMPACT_COUNT: usize = 64;
 const DELTA_COMPACT_BYTES: u64 = 64 * 1024;
+const PENDING_RECOVER_PER_SCAN: usize = 16;
+const THUMB_INDEX_OVERHEAD: u64 = 64;
 
 #[derive(Serialize)]
 pub struct Snapshot {
@@ -69,6 +74,8 @@ struct CachedEntry {
 #[derive(Serialize, Deserialize)]
 struct IndexEnvelope {
     version: u32,
+    #[serde(default)]
+    min_evicted_thumb: u64,
     entries: Vec<CachedEntry>,
 }
 
@@ -87,12 +94,33 @@ pub struct Library {
     entries: HashMap<PathBuf, CachedEntry>,
     delta_count: usize,
     next_seq: u64,
+    min_evicted_thumb: u64,
     pub stats: CacheStats,
+}
+
+fn is_reparse_or_symlink(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT covers junctions, mount points, and symlinks.
+        if meta.file_attributes() & 0x0400 != 0 {
+            return true;
+        }
+    }
+    false
 }
 
 fn store_atomic(file: &Path, bytes: &[u8]) -> Result<()> {
     let dir = file.parent().context("缺少数据目录")?;
+    ensure!(!is_reparse_or_symlink(dir), "缓存目录不可用");
     fs::create_dir_all(dir)?;
+    ensure!(!is_reparse_or_symlink(dir), "缓存目录不可用");
     let mut next = tempfile::NamedTempFile::new_in(dir)?;
     next.write_all(bytes)?;
     next.as_file().sync_all()?;
@@ -106,7 +134,16 @@ fn thumb_key(jpeg: &[u8]) -> String {
 }
 
 fn valid_thumb_key(key: &str) -> bool {
-    key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit())
+    key.len() == 32
+        && key
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn owned_thumb_key(file_name: &OsStr) -> Option<&str> {
+    let s = file_name.to_str()?;
+    let key = s.strip_prefix(THUMB_PREFIX)?.strip_suffix(THUMB_SUFFIX)?;
+    valid_thumb_key(key).then_some(key)
 }
 
 fn summary_fields(fields: &Fields) -> Fields {
@@ -140,6 +177,7 @@ impl Library {
             entries: HashMap::new(),
             delta_count: 0,
             next_seq: 0,
+            min_evicted_thumb: 0,
             stats: CacheStats::default(),
         })
     }
@@ -155,6 +193,7 @@ impl Library {
             entries: HashMap::new(),
             delta_count: 0,
             next_seq: 0,
+            min_evicted_thumb: 0,
             stats: CacheStats::default(),
         }
     }
@@ -183,7 +222,8 @@ impl Library {
     }
 
     fn thumb_path(&self, key: &str) -> PathBuf {
-        self.thumbs_dir().join(format!("{key}.jpg"))
+        self.thumbs_dir()
+            .join(format!("{THUMB_PREFIX}{key}{THUMB_SUFFIX}"))
     }
 
     fn bump_seq(&mut self) -> u64 {
@@ -191,11 +231,53 @@ impl Library {
         self.next_seq
     }
 
+    fn verify_owned_cache_dir(&self) -> Result<()> {
+        if self.cache.symlink_metadata().is_ok() {
+            ensure!(!is_reparse_or_symlink(&self.cache), "缓存目录不可用");
+            ensure!(self.cache.is_dir(), "缓存目录不可用");
+        }
+        Ok(())
+    }
+
+    /// Returns the verified thumbs directory only when both `self.cache` and `thumbs/` are real
+    /// directories (not symlinks or Windows reparse points/junctions) and `thumbs/` resolves
+    /// strictly inside `self.cache`.
+    fn verified_thumbs_dir(&self) -> Option<PathBuf> {
+        if is_reparse_or_symlink(&self.cache) {
+            return None;
+        }
+        let thumbs = self.thumbs_dir();
+        if is_reparse_or_symlink(&thumbs) {
+            return None;
+        }
+        let Ok(meta) = fs::symlink_metadata(&thumbs) else {
+            return None;
+        };
+        if !meta.is_dir() {
+            return None;
+        }
+        let Ok(cache_canon) = fs::canonicalize(&self.cache) else {
+            return None;
+        };
+        let Ok(thumbs_canon) = fs::canonicalize(&thumbs) else {
+            return None;
+        };
+        if !thumbs_canon.starts_with(&cache_canon) {
+            return None;
+        }
+        Some(thumbs)
+    }
+
     fn cleanup_legacy_cache(&self) {
         let Some(legacy) = &self.legacy_cache else {
             return;
         };
         if legacy.parent() == Some(self.cache.as_path()) {
+            return;
+        }
+        if is_reparse_or_symlink(legacy)
+            || legacy.parent().is_some_and(is_reparse_or_symlink)
+        {
             return;
         }
         if fs::symlink_metadata(legacy).is_ok_and(|m| m.file_type().is_file()) {
@@ -207,17 +289,25 @@ impl Library {
     }
 
     fn clear_cache_files(&self) -> Result<()> {
+        if is_reparse_or_symlink(&self.cache) {
+            return Ok(());
+        }
         for file in [self.index_path(), self.delta_path()] {
-            if fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_file()) {
+            if !is_reparse_or_symlink(&file)
+                && fs::symlink_metadata(&file).is_ok_and(|m| m.file_type().is_file())
+            {
                 fs::remove_file(&file)?;
             }
         }
-        let thumbs = self.thumbs_dir();
-        if fs::symlink_metadata(&thumbs).is_ok_and(|m| m.file_type().is_dir()) {
+        if let Some(thumbs) = self.verified_thumbs_dir() {
             for entry in fs::read_dir(&thumbs)? {
                 let entry = entry?;
-                if entry.file_type()?.is_file() {
-                    let _ = fs::remove_file(entry.path());
+                let path = entry.path();
+                if is_reparse_or_symlink(&path) || !entry.file_type()?.is_file() {
+                    continue;
+                }
+                if owned_thumb_key(&entry.file_name()).is_some() {
+                    let _ = fs::remove_file(path);
                 }
             }
         }
@@ -228,7 +318,12 @@ impl Library {
         if !valid_thumb_key(key) {
             return None;
         }
-        let file = fs::File::open(self.thumb_path(key)).ok()?;
+        let thumbs = self.verified_thumbs_dir()?;
+        let path = thumbs.join(format!("{THUMB_PREFIX}{key}{THUMB_SUFFIX}"));
+        if is_reparse_or_symlink(&path) {
+            return None;
+        }
+        let file = fs::File::open(path).ok()?;
         let mut buf = Vec::new();
         file.take(MAX_THUMB_BYTES + 1).read_to_end(&mut buf).ok()?;
         if buf.is_empty() || buf.len() as u64 > MAX_THUMB_BYTES {
@@ -238,6 +333,15 @@ impl Library {
     }
 
     fn write_thumb(&self, jpeg: &[u8]) -> Result<String> {
+        self.verify_owned_cache_dir()?;
+        let thumbs = self.thumbs_dir();
+        if thumbs.symlink_metadata().is_ok() {
+            ensure!(!is_reparse_or_symlink(&thumbs), "缓存目录不可用");
+        }
+        fs::create_dir_all(&thumbs)?;
+        if self.verified_thumbs_dir().is_none() {
+            bail!("缓存目录不可用");
+        }
         let key = thumb_key(jpeg);
         let path = self.thumb_path(&key);
         if !path.try_exists().unwrap_or(false) {
@@ -275,9 +379,14 @@ impl Library {
         let read_limit = self.max_bytes.max(DEFAULT_MAX_BYTES).saturating_mul(2);
         let mut map = HashMap::new();
         let mut had_corrupt_or_delta = false;
+        self.min_evicted_thumb = 0;
+
+        if is_reparse_or_symlink(&self.cache) {
+            return (HashMap::new(), false);
+        }
 
         let index_path = self.index_path();
-        if index_path.try_exists().unwrap_or(false) {
+        if !is_reparse_or_symlink(&index_path) && index_path.try_exists().unwrap_or(false) {
             let parsed = fs::File::open(&index_path).ok().and_then(|file| {
                 let mut raw = Vec::new();
                 file.take(read_limit + 1).read_to_end(&mut raw).ok()?;
@@ -288,11 +397,12 @@ impl Library {
                 if env.version != INDEX_VERSION {
                     return None;
                 }
-                Some(env.entries)
+                Some(env)
             });
             match parsed {
-                Some(entries) => {
-                    for e in entries {
+                Some(env) => {
+                    self.min_evicted_thumb = env.min_evicted_thumb;
+                    for e in env.entries {
                         self.next_seq = self.next_seq.max(e.touched);
                         map.insert(PathBuf::from(&e.path), e);
                     }
@@ -305,7 +415,7 @@ impl Library {
         }
 
         let delta_path = self.delta_path();
-        if delta_path.try_exists().unwrap_or(false) {
+        if !is_reparse_or_symlink(&delta_path) && delta_path.try_exists().unwrap_or(false) {
             had_corrupt_or_delta = true;
             if let Ok(file) = fs::File::open(&delta_path) {
                 let reader = BufReader::new(file.take(read_limit));
@@ -326,15 +436,27 @@ impl Library {
     }
 
     pub fn cache_bytes(&self) -> u64 {
+        if is_reparse_or_symlink(&self.cache) {
+            return 0;
+        }
         let mut total = 0u64;
         for file in [self.index_path(), self.delta_path()] {
-            if let Ok(meta) = fs::metadata(file) {
+            if !is_reparse_or_symlink(&file)
+                && let Ok(meta) = fs::metadata(file)
+            {
                 total = total.saturating_add(meta.len());
             }
         }
-        if let Ok(read_dir) = fs::read_dir(self.thumbs_dir()) {
+        if let Some(thumbs) = self.verified_thumbs_dir()
+            && let Ok(read_dir) = fs::read_dir(thumbs)
+        {
             for entry in read_dir.flatten() {
-                if let Ok(meta) = entry.metadata()
+                if owned_thumb_key(&entry.file_name()).is_none() {
+                    continue;
+                }
+                let path = entry.path();
+                if !is_reparse_or_symlink(&path)
+                    && let Ok(meta) = entry.metadata()
                     && meta.is_file()
                 {
                     total = total.saturating_add(meta.len());
@@ -345,9 +467,14 @@ impl Library {
     }
 
     fn persist_full(&mut self, entries: &[CachedEntry]) -> Result<()> {
+        self.verify_owned_cache_dir()?;
         fs::create_dir_all(&self.cache)?;
         let thumbs_dir = self.thumbs_dir();
+        if thumbs_dir.symlink_metadata().is_ok() {
+            ensure!(!is_reparse_or_symlink(&thumbs_dir), "缓存目录不可用");
+        }
         fs::create_dir_all(&thumbs_dir)?;
+        let verified_thumbs = self.verified_thumbs_dir().context("缓存目录不可用")?;
 
         let mut persisted: Vec<CachedEntry> = entries.to_vec();
         let mut referenced: HashMap<String, (u64, u64)> = HashMap::new();
@@ -355,9 +482,12 @@ impl Library {
             if let Some(key) = e.thumb.as_deref()
                 && valid_thumb_key(key)
             {
-                let size = fs::metadata(self.thumb_path(key))
-                    .map(|m| m.len())
-                    .unwrap_or(0);
+                let path = verified_thumbs.join(format!("{THUMB_PREFIX}{key}{THUMB_SUFFIX}"));
+                let size = if is_reparse_or_symlink(&path) {
+                    0
+                } else {
+                    fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+                };
                 if size > 0 {
                     referenced
                         .entry(key.to_owned())
@@ -367,32 +497,32 @@ impl Library {
             }
         }
 
-        // Remove unreferenced thumbnail files inside our dedicated thumbs directory.
-        if let Ok(read_dir) = fs::read_dir(&thumbs_dir) {
+        // Remove only unreferenced owned thumbnail files inside the verified thumbs directory.
+        if let Ok(read_dir) = fs::read_dir(&verified_thumbs) {
             for item in read_dir.flatten() {
-                if !item.file_type().is_ok_and(|t| t.is_file()) {
+                let path = item.path();
+                if is_reparse_or_symlink(&path) || !item.file_type().is_ok_and(|t| t.is_file()) {
                     continue;
                 }
-                let name = item.file_name();
-                let keep = name
-                    .to_str()
-                    .and_then(|s| s.strip_suffix(".jpg"))
-                    .is_some_and(|key| referenced.contains_key(key));
-                if !keep {
-                    let _ = fs::remove_file(item.path());
+                if let Some(key) = owned_thumb_key(&item.file_name())
+                    && !referenced.contains_key(key)
+                {
+                    let _ = fs::remove_file(path);
                 }
             }
         }
 
-        let serialize = |items: &[CachedEntry]| -> Result<Vec<u8>> {
+        let serialize = |items: &[CachedEntry], min_evicted_thumb: u64| -> Result<Vec<u8>> {
             Ok(serde_json::to_vec(&IndexEnvelope {
                 version: INDEX_VERSION,
+                min_evicted_thumb,
                 entries: items.to_vec(),
             })?)
         };
 
+        let mut min_evicted_thumb = 0u64;
         let mut thumb_total: u64 = referenced.values().map(|(_, sz)| *sz).sum();
-        let mut index_bytes = serialize(&persisted)?;
+        let mut index_bytes = serialize(&persisted, min_evicted_thumb)?;
 
         // Phase 1: Evict thumbnails granularly (oldest first) before touching metadata.
         if index_bytes.len() as u64 + thumb_total > self.max_bytes && !referenced.is_empty() {
@@ -407,8 +537,16 @@ impl Library {
                 if index_bytes.len() as u64 + thumb_total <= self.max_bytes {
                     break;
                 }
-                let _ = fs::remove_file(self.thumb_path(&key));
+                let path = verified_thumbs.join(format!("{THUMB_PREFIX}{key}{THUMB_SUFFIX}"));
+                if !is_reparse_or_symlink(&path) {
+                    let _ = fs::remove_file(path);
+                }
                 thumb_total = thumb_total.saturating_sub(sz);
+                min_evicted_thumb = if min_evicted_thumb == 0 {
+                    sz
+                } else {
+                    min_evicted_thumb.min(sz)
+                };
                 evicted_keys.insert(key);
                 self.stats.thumbs_evicted += 1;
             }
@@ -425,7 +563,7 @@ impl Library {
                         }
                     }
                 }
-                index_bytes = serialize(&persisted)?;
+                index_bytes = serialize(&persisted, min_evicted_thumb)?;
             }
         }
 
@@ -438,7 +576,7 @@ impl Library {
             let mut hi = persisted.len();
             while lo < hi {
                 let mid = (lo + hi).div_ceil(2);
-                let data = serialize(&persisted[..mid])?;
+                let data = serialize(&persisted[..mid], min_evicted_thumb)?;
                 if data.len() as u64 <= self.max_bytes {
                     lo = mid;
                 } else {
@@ -448,23 +586,26 @@ impl Library {
             let kept = lo;
             self.stats.metadata_evicted += total_entries.saturating_sub(kept);
             persisted.truncate(kept);
-            index_bytes = serialize(&persisted)?;
+            index_bytes = serialize(&persisted, min_evicted_thumb)?;
         }
 
         store_atomic(&self.index_path(), &index_bytes)?;
         let delta = self.delta_path();
-        if delta.try_exists().unwrap_or(false) {
+        if !is_reparse_or_symlink(&delta) && delta.try_exists().unwrap_or(false) {
             let _ = fs::remove_file(delta);
         }
         self.delta_count = 0;
+        self.min_evicted_thumb = min_evicted_thumb;
         self.stats.full_index_writes += 1;
         self.cleanup_legacy_cache();
         Ok(())
     }
 
     fn append_delta(&mut self, entry: &CachedEntry) -> Result<()> {
+        self.verify_owned_cache_dir()?;
         fs::create_dir_all(&self.cache)?;
         let delta_path = self.delta_path();
+        ensure!(!is_reparse_or_symlink(&delta_path), "缓存目录不可用");
         let mut line = serde_json::to_vec(&DeltaRecord::Upsert {
             entry: entry.clone(),
         })?;
@@ -515,6 +656,29 @@ impl Library {
         Ok(())
     }
 
+    fn build_thumb_from_data_url(
+        &mut self,
+        data: &str,
+        warning: &mut Option<String>,
+    ) -> (String, CoverState, Option<String>) {
+        match tags::thumbnail_from_data_url(data) {
+            Ok(jpeg) => {
+                self.stats.thumbs_built += 1;
+                let key = match self.write_thumb(&jpeg) {
+                    Ok(k) => Some(k),
+                    Err(e) => {
+                        if warning.is_none() {
+                            *warning = Some(format!("缓存无法保存 · {e}"));
+                        }
+                        None
+                    }
+                };
+                (tags::jpeg_data_url(&jpeg), CoverState::Ready, key)
+            }
+            Err(_) => (String::new(), CoverState::Unreadable, None),
+        }
+    }
+
     pub fn scan(&mut self, rebuild: bool, progress: impl Fn(usize, usize)) -> Result<Snapshot> {
         let roots = self.roots()?;
         let mut warnings = vec![];
@@ -527,6 +691,7 @@ impl Library {
             self.entries.clear();
             self.delta_count = 0;
             self.next_seq = 0;
+            self.min_evicted_thumb = 0;
             HashMap::new()
         } else {
             let (disk, dirty) = self.load_disk_cache();
@@ -590,6 +755,12 @@ impl Library {
                     self.stats.cache_hits += 1;
                     cached_entry.touched = self.bump_seq();
                     let hydrated = self.hydrate_track(&cached_entry);
+                    if hydrated.cover_state == CoverState::Pending
+                        && cached_entry.cover_state == CoverState::Ready
+                    {
+                        cached_entry.cover_state = CoverState::Pending;
+                        cached_entry.thumb = None;
+                    }
                     tracks.push(hydrated);
                     next_entries.insert(path.to_path_buf(), cached_entry);
                     continue;
@@ -673,6 +844,68 @@ impl Library {
             tracks.push(track);
         }
 
+        // Bounded recovery for Pending thumbnails when budget headroom permits.
+        // Avoids thrashing under tight budgets (using min_evicted_thumb + JSON field overhead)
+        // and caps work per scan.
+        let mut running_bytes = self.cache_bytes();
+        let min_needed = self.min_evicted_thumb.saturating_add(THUMB_INDEX_OVERHEAD);
+        let headroom_ok = if self.min_evicted_thumb > 0 {
+            running_bytes.saturating_add(min_needed) <= self.max_bytes
+        } else {
+            running_bytes.saturating_add(THUMB_INDEX_OVERHEAD) < self.max_bytes
+        };
+        if !rebuild && headroom_ok {
+            let mut recovered = 0usize;
+            for track in &mut tracks {
+                if recovered >= PENDING_RECOVER_PER_SCAN || track.cover_state != CoverState::Pending
+                {
+                    continue;
+                }
+                if self.min_evicted_thumb > 0
+                    && running_bytes.saturating_add(min_needed) > self.max_bytes
+                {
+                    break;
+                }
+                let path = PathBuf::from(&track.path);
+                let Ok((fresh, thumb_bytes)) = tags::read_summary(&path) else {
+                    continue;
+                };
+                if let Some(jpeg) = thumb_bytes {
+                    let est_len = (jpeg.len() as u64).saturating_add(THUMB_INDEX_OVERHEAD);
+                    if running_bytes.saturating_add(est_len) > self.max_bytes {
+                        break;
+                    }
+                    self.stats.thumbs_built += 1;
+                    match self.write_thumb(&jpeg) {
+                        Ok(key) => {
+                            running_bytes = running_bytes.saturating_add(est_len);
+                            track.cover = fresh.cover;
+                            track.cover_state = CoverState::Ready;
+                            if let Some(entry) = next_entries.get_mut(&path) {
+                                entry.cover_state = CoverState::Ready;
+                                entry.thumb = Some(key);
+                            }
+                            recovered += 1;
+                            cache_dirty = true;
+                        }
+                        Err(e) => {
+                            if !thumb_write_warned {
+                                warnings.push(format!("缓存无法保存 · {e}"));
+                            }
+                            break;
+                        }
+                    }
+                } else {
+                    track.cover_state = fresh.cover_state;
+                    if let Some(entry) = next_entries.get_mut(&path) {
+                        entry.cover_state = fresh.cover_state;
+                        entry.thumb = None;
+                    }
+                    cache_dirty = true;
+                }
+            }
+        }
+
         if offline > 0 {
             warnings.push(format!("跳过 {offline} 个云端文件，请先下载到本机"));
         }
@@ -701,13 +934,28 @@ impl Library {
         })
     }
 
-    pub fn record_save(&mut self, path: &Path, saved: Track, cover_changed: bool) -> SaveOutcome {
+    pub fn record_save(
+        &mut self,
+        path: &Path,
+        expected_stamp: &str,
+        saved: Track,
+        cover_changed: bool,
+    ) -> SaveOutcome {
         let mut warning = None;
         let fields = summary_fields(&saved.fields);
-        let (cover, cover_state, thumb) = if !cover_changed {
-            if let Some(existing) = self.entries.get(path).cloned() {
-                match existing.cover_state {
-                    CoverState::Ready => match existing.thumb.as_deref().and_then(|k| self.read_thumb(k)) {
+
+        // Reuse existing cached thumbnail only when the cover wasn't edited AND the cached entry
+        // matches the exact pre-save file version and cover presence state.
+        let can_reuse_existing = !cover_changed
+            && self.entries.get(path).is_some_and(|existing| {
+                existing.stamp == expected_stamp && existing.cover_state == saved.cover_state
+            });
+
+        let (cover, cover_state, thumb) = if can_reuse_existing {
+            let existing = self.entries.get(path).cloned().unwrap();
+            match existing.cover_state {
+                CoverState::Ready => {
+                    match existing.thumb.as_deref().and_then(|k| self.read_thumb(k)) {
                         Some(bytes) => {
                             self.stats.thumbs_reused += 1;
                             (
@@ -717,42 +965,12 @@ impl Library {
                             )
                         }
                         None => (String::new(), CoverState::Pending, None),
-                    },
-                    other => (String::new(), other, None),
-                }
-            } else if saved.cover_state == CoverState::Ready && !saved.cover.is_empty() {
-                match tags::thumbnail_from_data_url(&saved.cover) {
-                    Ok(jpeg) => {
-                        self.stats.thumbs_built += 1;
-                        let key = match self.write_thumb(&jpeg) {
-                            Ok(k) => Some(k),
-                            Err(e) => {
-                                warning = Some(format!("缓存无法保存 · {e}"));
-                                None
-                            }
-                        };
-                        (tags::jpeg_data_url(&jpeg), CoverState::Ready, key)
                     }
-                    Err(_) => (String::new(), CoverState::Unreadable, None),
                 }
-            } else {
-                (String::new(), saved.cover_state, None)
+                other => (String::new(), other, None),
             }
         } else if saved.cover_state == CoverState::Ready && !saved.cover.is_empty() {
-            match tags::thumbnail_from_data_url(&saved.cover) {
-                Ok(jpeg) => {
-                    self.stats.thumbs_built += 1;
-                    let key = match self.write_thumb(&jpeg) {
-                        Ok(k) => Some(k),
-                        Err(e) => {
-                            warning = Some(format!("缓存无法保存 · {e}"));
-                            None
-                        }
-                    };
-                    (tags::jpeg_data_url(&jpeg), CoverState::Ready, key)
-                }
-                Err(_) => (String::new(), CoverState::Unreadable, None),
-            }
+            self.build_thumb_from_data_url(&saved.cover, &mut warning)
         } else {
             (String::new(), saved.cover_state, None)
         };

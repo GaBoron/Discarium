@@ -118,6 +118,21 @@ export function diff(t: Track, draft: Track) {
     Object.entries(draft.fields).filter(([k, v]) => (t.fields[k] || "") !== v),
   );
 }
+export function hasCover(t: Pick<Track, "cover" | "coverState">) {
+  return t.coverState ? t.coverState !== "none" : Boolean(t.cover);
+}
+export function pickCandidateFields(
+  draft: Pick<Track, "fields" | "cover" | "coverState">,
+  candidate: Pick<Candidate, "fields" | "image">,
+  missing: boolean,
+) {
+  return [
+    ...Object.keys(candidate.fields).filter(
+      (k) => candidate.fields[k] && (!missing || !draft.fields[k]),
+    ),
+    ...(candidate.image && (!missing || !hasCover(draft)) ? ["cover"] : []),
+  ];
+}
 export function mergeTracks(tracks: Track[], updated: Track[]) {
   if (!updated.length) return tracks;
   const byPath = new Map(updated.map((t) => [t.path, t]));
@@ -128,12 +143,7 @@ export function filter(tracks: Track[], query: string, kind: number) {
   return tracks.filter((t) => {
     if (kind === 1 && t.fields.title && t.fields.artist && t.fields.album)
       return false;
-    if (kind === 2) {
-      const hasCover = t.coverState
-        ? t.coverState !== "none"
-        : Boolean(t.cover);
-      if (hasCover) return false;
-    }
+    if (kind === 2 && hasCover(t)) return false;
     if (kind === 3 && t.embedded) return false;
     const text = [file(t.path), ...Object.values(t.fields)]
       .join(" ")

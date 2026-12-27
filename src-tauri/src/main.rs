@@ -95,7 +95,7 @@ async fn save(
         let mut library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
         library.check(&path)?;
         let saved = tags::write(&path, &stamp, &patch, cover.as_deref())?;
-        Ok(library.record_save(&path, saved, cover.is_some()))
+        Ok(library.record_save(&path, &stamp, saved, cover.is_some()))
     })
     .await
 }

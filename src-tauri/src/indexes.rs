@@ -256,6 +256,7 @@ impl CatalogCache {
 
         let action = {
             let mut state = self.state.lock().map_err(|_| anyhow!("索引不可用"))?;
+            let current = now();
             if let Some(index) = state.index.clone()
                 && index.generation > seen_gen
             {
@@ -277,6 +278,13 @@ impl CatalogCache {
                             .unwrap_or_else(|| "索引刷新失败".into()),
                     )
                 }
+            } else if state.next_retry_at.is_some_and(|retry| current < retry) {
+                Action::Fail(
+                    state
+                        .last_error
+                        .clone()
+                        .unwrap_or_else(|| "索引暂不可用，请稍后重试".into()),
+                )
             } else {
                 state.refreshing = true;
                 Action::Refresh
@@ -334,12 +342,17 @@ impl CatalogCache {
                     .iter()
                     .find(|e| e.path == id)
                     .ok_or_else(|| anyhow!("该歌词版本已失效，请重新搜索"))?;
-                if verify(&raw, updated.checksum.as_deref()).is_ok() {
+                let updated_sha = updated
+                    .checksum
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| anyhow!("LunaBeat 校验失败"))?;
+                if verify(&raw, Some(updated_sha)).is_ok() {
                     return super::providers::ttml(raw);
                 }
                 if updated.checksum != checksum {
                     let retry_raw = download(id)?;
-                    verify(&retry_raw, updated.checksum.as_deref())?;
+                    verify(&retry_raw, Some(updated_sha))?;
                     return super::providers::ttml(retry_raw);
                 }
                 Err(verify_err)

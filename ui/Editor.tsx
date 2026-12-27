@@ -13,7 +13,16 @@ import {
   PenLine,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { api, names, duration, title, file, mb, type Track } from "./model";
+import {
+  api,
+  names,
+  duration,
+  hasCover,
+  title,
+  file,
+  mb,
+  type Track,
+} from "./model";
 import { ActionBar, TransitionItem, Cover, FieldsForm } from "./parts";
 export function Editor({
   draft,
@@ -158,18 +167,14 @@ export function Editor({
                   <div>
                     <button onClick={() => pick(true)}>
                       <ImagePlus />
-                      {draft.cover || draft.coverState === "unreadable"
-                        ? tr("更换封面")
-                        : tr("添加封面")}
+                      {hasCover(draft) ? tr("更换封面") : tr("添加封面")}
                     </button>
                     <button disabled={!draft.cover} onClick={outputCover}>
                       <Download />
                       {tr("导出原图")}
                     </button>
                     <button
-                      disabled={
-                        !draft.cover && draft.coverState !== "unreadable"
-                      }
+                      disabled={!hasCover(draft)}
                       onClick={() =>
                         update({ ...draft, cover: "", coverState: "none" })
                       }

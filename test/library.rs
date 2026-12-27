@@ -487,6 +487,21 @@ fn library_cache_budget_and_eviction() -> anyhow::Result<()> {
         0
     );
 
+    // 3b. When budget headroom returns, normal scan(false) recovers Pending without full rebuild.
+    reopened.max_bytes = total_full + 4096;
+    reopened.reset_stats();
+    let s3_recovered = reopened.scan(false, |_, _| {})?;
+    assert_eq!(reopened.stats.parsed_tracks, 0);
+    assert_eq!(reopened.stats.thumbs_built, 1);
+    assert_eq!(
+        s3_recovered
+            .tracks
+            .iter()
+            .filter(|t| t.cover_state == tags::CoverState::Ready)
+            .count(),
+        count
+    );
+
     // 4. Slightly below metadata-only size: evicts thumbs first, then ONLY 1 metadata entry (not half!).
     lib.max_bytes = index_only - 1;
     lib.reset_stats();
@@ -586,7 +601,7 @@ fn library_incremental_writes_and_cover_states() -> anyhow::Result<()> {
         &tags::Fields::from([("title".into(), "Valid Renamed".into())]),
         None,
     )?;
-    let outcome = lib.record_save(&p_ok, saved, false);
+    let outcome = lib.record_save(&p_ok, &orig.stamp, saved, false);
     assert!(outcome.warning.is_none());
     assert_eq!(outcome.summary.fields["title"], "Valid Renamed");
     assert_eq!(outcome.summary.cover_state, tags::CoverState::Ready);
@@ -596,12 +611,31 @@ fn library_incremental_writes_and_cover_states() -> anyhow::Result<()> {
     assert_eq!(lib.stats.delta_appends, 1);
     assert_eq!(lib.stats.full_index_writes, 0);
 
-    // Next startup replays delta: 0 parsed, 3 hits, updated title preserved.
+    // Regression: external tool adds cover to a previously coverless track, then user saves title only.
+    let ext_cover_png = make_cover_png(9)?;
+    write_synthetic_wav(&p_none, "NoCover", "Artist B", Some(&ext_cover_png))?;
+    let ext_opened = tags::read(&p_none, false)?;
+    assert_eq!(ext_opened.cover_state, tags::CoverState::Ready);
+    lib.reset_stats();
+    let ext_saved = tags::write(
+        &p_none,
+        &ext_opened.stamp,
+        &tags::Fields::from([("title".into(), "Now Has Cover".into())]),
+        None,
+    )?;
+    let ext_outcome = lib.record_save(&p_none, &ext_opened.stamp, ext_saved, false);
+    assert_eq!(ext_outcome.summary.cover_state, tags::CoverState::Ready);
+    assert!(!ext_outcome.summary.cover.is_empty());
+    assert_eq!(lib.stats.thumbs_built, 1);
+    assert_eq!(lib.stats.thumbs_reused, 0);
+
+    // Next startup replays delta: 0 parsed, 3 hits, updated title & cover state preserved.
     let mut reopened = library::Library::with_paths(config.clone(), cache.clone(), library::DEFAULT_MAX_BYTES);
     let s2 = reopened.scan(false, |_, _| {})?;
     assert_eq!(reopened.stats.parsed_tracks, 0);
     assert_eq!(reopened.stats.cache_hits, 3);
     assert_eq!(by_path(&s2.tracks, &p_ok).fields["title"], "Valid Renamed");
+    assert_eq!(by_path(&s2.tracks, &p_none).cover_state, tags::CoverState::Ready);
 
     // External update, rename, delete, folder removal, corrupt cache & write error.
     write_synthetic_wav(&p_none, "External Update", "Artist B", None)?;
@@ -851,6 +885,79 @@ fn online_catalog_cache_concurrency_backoff_and_checksum() -> anyhow::Result<()>
         .unwrap_err();
     assert!(mismatch_err.to_string().contains("校验失败"));
 
+    // Known checksum cannot downgrade to unchecked (None) after refresh!
+    let downgrade_err = hub
+        .fetch_with(
+            "lyrics/other.ttml",
+            now.clone(),
+            || Ok(vec![make_entry("Other", "lyrics/other.ttml", None)]),
+            |_| Ok(new_ttml.to_owned()),
+        )
+        .unwrap_err();
+    assert!(downgrade_err.to_string().contains("校验失败"));
+
+    // Forced refresh on checksum mismatch must also respect failure backoff.
+    let hub_backoff = CatalogCache::new(
+        Duration::from_secs(60),
+        Duration::from_secs(10),
+        Duration::from_secs(40),
+    );
+    let _ = hub_backoff.search_with("delta", now.clone(), || {
+        Ok(vec![make_entry(
+            "Delta",
+            "lyrics/delta.ttml",
+            Some(sha(old_ttml)),
+        )])
+    })?;
+    let fetch_refresh_calls = Arc::new(AtomicUsize::new(0));
+    assert!(
+        hub_backoff
+            .fetch_with(
+                "lyrics/delta.ttml",
+                now.clone(),
+                || {
+                    fetch_refresh_calls.fetch_add(1, Ordering::SeqCst);
+                    anyhow::bail!("catalog refresh down")
+                },
+                |_| Ok(new_ttml.to_owned()),
+            )
+            .is_err()
+    );
+    assert_eq!(fetch_refresh_calls.load(Ordering::SeqCst), 1);
+    // Repeated fetch within backoff window must NOT re-download the catalog.
+    advance(Duration::from_secs(5));
+    assert!(
+        hub_backoff
+            .fetch_with(
+                "lyrics/delta.ttml",
+                now.clone(),
+                || {
+                    fetch_refresh_calls.fetch_add(1, Ordering::SeqCst);
+                    panic!("fetch refresh bypassed backoff");
+                },
+                |_| Ok(new_ttml.to_owned()),
+            )
+            .is_err()
+    );
+    assert_eq!(fetch_refresh_calls.load(Ordering::SeqCst), 1);
+    // After backoff elapses, retry succeeds with updated checksum.
+    advance(Duration::from_secs(6));
+    let retried = hub_backoff.fetch_with(
+        "lyrics/delta.ttml",
+        now.clone(),
+        || {
+            fetch_refresh_calls.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![make_entry(
+                "Delta",
+                "lyrics/delta.ttml",
+                Some(sha(new_ttml)),
+            )])
+        },
+        |_| Ok(new_ttml.to_owned()),
+    )?;
+    assert!(retried.contains("New"));
+    assert_eq!(fetch_refresh_calls.load(Ordering::SeqCst), 2);
+
     // 6. Source isolation: failure in another cache instance never affects `cache`.
     let isolated_other = CatalogCache::new(
         Duration::from_secs(60),
@@ -870,5 +977,67 @@ fn online_catalog_cache_concurrency_backoff_and_checksum() -> anyhow::Result<()>
             .fields["title"],
         "Alpha V3"
     );
+    Ok(())
+}
+
+#[test]
+fn library_cache_sentinel_and_junction_safety() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let songs = dir.path().join("songs");
+    fs::create_dir(&songs)?;
+    let png = make_cover_png(3)?;
+    write_synthetic_wav(&songs.join("one.wav"), "One", "Artist", Some(&png))?;
+
+    let config = dir.path().join("folders.json");
+    let cache = dir.path().join("cache");
+    let thumbs = cache.join("thumbs");
+    fs::create_dir_all(&thumbs)?;
+    let sentinel_root = cache.join("keep-root.txt");
+    let sentinel_txt = thumbs.join("user-notes.txt");
+    let sentinel_jpg = thumbs.join("photo.jpg");
+    fs::write(&sentinel_root, "root-sentinel")?;
+    fs::write(&sentinel_txt, "txt-sentinel")?;
+    fs::write(&sentinel_jpg, "jpg-sentinel")?;
+
+    let mut lib = library::Library::with_paths(config.clone(), cache.clone(), library::DEFAULT_MAX_BYTES);
+    fs::write(&config, "[]")?;
+    lib.change(Some(songs.clone()), None)?;
+
+    // Rebuild, corrupt recovery, and tight-budget eviction must NEVER delete sentinel files.
+    let _ = lib.scan(true, |_, _| {})?;
+    assert!(sentinel_root.exists() && sentinel_txt.exists() && sentinel_jpg.exists());
+
+    fs::write(cache.join("index-v2.json"), b"corrupt")?;
+    let _ = lib.scan(false, |_, _| {})?;
+    assert!(sentinel_root.exists() && sentinel_txt.exists() && sentinel_jpg.exists());
+
+    lib.max_bytes = 128;
+    let _ = lib.scan(true, |_, _| {})?;
+    assert!(sentinel_root.exists() && sentinel_txt.exists() && sentinel_jpg.exists());
+
+    // Reparse-point / directory junction safety on Windows: never follow or delete target files.
+    #[cfg(windows)]
+    {
+        let external = dir.path().join("external_user_dir");
+        fs::create_dir(&external)?;
+        let external_file = external.join("discarium-0123456789abcdef0123456789abcdef.jpg");
+        fs::write(&external_file, "must-not-be-deleted")?;
+
+        let j_cache = dir.path().join("junction_cache");
+        fs::create_dir(&j_cache)?;
+        let j_thumbs = j_cache.join("thumbs");
+        let status = Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&j_thumbs)
+            .arg(&external)
+            .status()?;
+        assert!(status.success());
+
+        let mut j_lib = library::Library::with_paths(config, j_cache, library::DEFAULT_MAX_BYTES);
+        let snap = j_lib.scan(true, |_, _| {})?;
+        assert_eq!(snap.tracks.len(), 1);
+        assert!(snap.warnings.iter().any(|w| w.contains("缓存无法保存")));
+        assert!(external_file.exists());
+    }
     Ok(())
 }
