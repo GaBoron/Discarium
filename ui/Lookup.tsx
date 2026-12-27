@@ -107,6 +107,7 @@ export function Lookup({
                 onChange={(e) => setQuery(e.target.value)}
               />
               <select
+                aria-label="匹配平台"
                 disabled={busy}
                 value={source}
                 onChange={(e) => {

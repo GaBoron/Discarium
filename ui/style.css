@@ -650,9 +650,50 @@ dialog::backdrop {
   padding: 2px 2px 14px;
 }
 select {
-  width: 158px;
+  width: 172px;
   flex: none;
   font-size: 13px;
+  cursor: pointer;
+}
+select,
+select::picker(select) {
+  appearance: base-select;
+}
+select::picker-icon {
+  color: var(--grey);
+  transition: rotate 0.2s var(--ease);
+}
+select:open::picker-icon {
+  rotate: 180deg;
+}
+select:open {
+  box-shadow: 0 0 0 2px #6494ff;
+}
+select::picker(select) {
+  margin-block: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: white;
+  padding: 6px;
+  box-shadow: 0 10px 32px #121a3626;
+}
+select option {
+  border-radius: 9px;
+  padding: 9px;
+  font: inherit;
+  gap: 6px;
+}
+select option:checked {
+  color: var(--blue);
+  background: #edf3ff;
+}
+select option:hover,
+select option:focus-visible {
+  background: #e2ebff;
+}
+select option::checkmark {
+  order: 1;
+  margin-left: auto;
 }
 .folder,
 .change {
