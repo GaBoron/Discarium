@@ -1,0 +1,29 @@
+name: 功能建议
+description: 提议新功能或现有功能的改进
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先查看已有 Issue，避免重复建议。功能建议将根据项目定位及维护成本评估。
+  - type: textarea
+    id: use-case
+    attributes:
+      label: 使用场景
+      description: 你在什么情况下需要这项功能？现有操作有什么不便？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的功能
+      description: 描述你希望达到的效果，不必提供具体代码实现。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 其他方案或参考
+      description: 可提供相关工具、现有替代办法、参考截图或链接。
+    validations:
+      required: false

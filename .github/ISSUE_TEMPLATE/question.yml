@@ -1,0 +1,29 @@
+name: 使用咨询
+description: 咨询安装、使用方法、格式兼容或文件处理等问题
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提问前可先阅读 [使用指南](https://github.com/GaBoron/Discarium/blob/main/docs/使用说明.md) 或搜索已有 Issue。
+  - type: input
+    id: version
+    attributes:
+      label: Discarium 版本
+      placeholder: 例如 v0.1.0
+    validations:
+      required: false
+  - type: textarea
+    id: question
+    attributes:
+      label: 问题描述
+      description: 说明你想完成的操作、已经尝试的方法，以及具体疑问。
+    validations:
+      required: true
+  - type: textarea
+    id: additional
+    attributes:
+      label: 补充信息
+      description: 可提供音频格式、截图或其他相关信息，注意隐去私人信息。
+    validations:
+      required: false
