@@ -2,6 +2,7 @@
 mod backups;
 mod catalogs;
 mod codecs;
+mod enrichment;
 mod library;
 mod lyrics;
 mod online;
@@ -171,6 +172,13 @@ async fn fetch_cover(url: String) -> Result<String, String> {
     work(move || online::cover(&url)).await
 }
 #[tauri::command]
+async fn enrich_candidate(
+    candidate: online::Candidate,
+    source: String,
+) -> Result<enrichment::EnrichedCandidate, String> {
+    work(move || Ok(enrichment::enrich(&candidate, &source))).await
+}
+#[tauri::command]
 async fn parse_lyrics(value: String) -> Result<lyrics::Document, String> {
     work(move || lyrics::parse(&value)).await
 }
@@ -275,6 +283,7 @@ fn main() {
             restore_backup,
             search,
             fetch_cover,
+            enrich_candidate,
             fetch_lyrics,
             parse_lyrics,
             render_lyrics,

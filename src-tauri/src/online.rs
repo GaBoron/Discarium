@@ -413,19 +413,64 @@ pub(crate) fn allowed_cover(u: &reqwest::Url) -> bool {
                 "imge.kugou.com" | "imgessl.kugou.com" => u.path().starts_with("/stdmusic/"),
                 "lrc.red" => u.path().starts_with("/s/"),
                 "p3-luna.douyinpic.com" | "p6-luna.douyinpic.com" => u.path().starts_with("/img/"),
+                "coverartarchive.org" => u.path().starts_with("/release/"),
                 _ => false,
             })
 }
 
+pub(crate) fn is_caa_or_archive_host(host: &str) -> bool {
+    host == "coverartarchive.org" || host == "archive.org" || host.ends_with(".archive.org")
+}
+
+pub(crate) fn allowed_cover_redirect(u: &reqwest::Url) -> bool {
+    let host = u.host_str().unwrap_or_default();
+    u.scheme() == "https"
+        && u.port().is_none()
+        && u.username().is_empty()
+        && u.password().is_none()
+        && (allowed_cover(u) || is_caa_or_archive_host(host))
+}
+
 pub fn cover(url: &str) -> Result<String> {
-    let u = reqwest::Url::parse(url)?;
-    ensure!(allowed_cover(&u), "不支持的封面来源");
-    let mut data = vec![];
-    client()?
-        .get(u)
-        .send()?
-        .error_for_status()?
-        .take(16 * 1024 * 1024 + 1)
-        .read_to_end(&mut data)?;
-    artwork(&data)
+    let mut current = reqwest::Url::parse(url)?;
+    ensure!(allowed_cover(&current), "不支持的封面来源");
+    let http = client()?;
+    for _ in 0..6 {
+        let mut req = http
+            .get(current.clone())
+            .header("Accept", "image/jpeg,image/png,image/webp");
+        if current
+            .host_str()
+            .is_some_and(|h| h.ends_with("qq.com") || h.ends_with("gtimg.cn"))
+        {
+            req = req.header("Referer", "https://y.qq.com/");
+        }
+        let resp = req.send()?;
+        let status = resp.status();
+        if status.is_redirection() {
+            let host = current.host_str().unwrap_or_default();
+            ensure!(is_caa_or_archive_host(host), "不支持的封面重定向来源");
+            let location = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .context("封面重定向地址缺失")?;
+            let next = current.join(location).context("封面重定向地址无效")?;
+            ensure!(allowed_cover_redirect(&next), "不支持的封面重定向目标");
+            current = next;
+            continue;
+        }
+        if status == reqwest::StatusCode::NOT_FOUND {
+            anyhow::bail!("此候选没有可用封面");
+        }
+        ensure!(
+            status.is_success(),
+            "封面下载失败（HTTP {}）",
+            status.as_u16()
+        );
+        let mut data = vec![];
+        resp.take(16 * 1024 * 1024 + 1).read_to_end(&mut data)?;
+        return artwork(&data);
+    }
+    anyhow::bail!("封面重定向次数过多")
 }
