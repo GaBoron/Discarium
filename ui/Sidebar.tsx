@@ -73,11 +73,11 @@ export function Sidebar({
       <header data-tauri-drag-region>
         <h2>{tr("我的音乐")}</h2>
         <div className="grow" data-tauri-drag-region />
-        <button title={tr("重新扫描")} disabled={busy} onClick={scan}>
+        <button aria-label={tr("重新扫描")} disabled={busy} onClick={scan}>
           <RefreshCw className={busy ? "spin" : ""} />
         </button>
         <button
-          title={tr("批量编辑")}
+          aria-label={tr("批量编辑")}
           aria-pressed={multi}
           onClick={() => {
             select(!multi);
@@ -111,7 +111,7 @@ export function Sidebar({
           </AnimatePresence>
         </label>
         <button
-          title={tr("筛选")}
+          aria-label={tr("筛选")}
           aria-pressed={kind !== 0}
           onClick={() => toggle(!menu)}
         >
@@ -167,7 +167,7 @@ export function Sidebar({
                 }}
               />
               <button
-                title={reverse ? tr("降序") : tr("升序")}
+                aria-label={reverse ? tr("降序") : tr("升序")}
                 onClick={() => {
                   setReverse(!reverse);
                   localStorage.setItem("reverse", String(!reverse));

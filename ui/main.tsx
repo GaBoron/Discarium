@@ -28,6 +28,7 @@ import { Studio } from "./Studio";
 import { LyricTiming } from "./LyricTiming";
 import { Batch } from "./Batch";
 import "./style.css";
+import "./tips";
 import { focusCover } from "./coverMotion";
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 const win = getCurrentWindow();
@@ -183,28 +184,28 @@ function App() {
     <MotionConfig transition={spring} reducedMotion="user">
       <motion.main initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
         <div className="rail" inert={panel === "studio"} data-tauri-drag-region>
-          <div className="logo" title="Discarium">
+          <div className="logo" data-tip="Discarium">
             <Disc3 />
           </div>
           <button
-            title={tr("我的音乐")}
+            aria-label={tr("我的音乐")}
             aria-pressed={!["folders", "settings"].includes(panel)}
             onClick={() => show("")}
           >
             <LibraryBig />
           </button>
           <button
-            title={tr("制作歌词")}
+            aria-label={tr("制作歌词")}
             disabled={!draft || busy || writing}
             onClick={launchStudio}
           >
             <AudioWaveform />
           </button>
-          <button title={tr("音乐文件夹")} onClick={() => show("folders")}>
+          <button aria-label={tr("音乐文件夹")} onClick={() => show("folders")}>
             <FolderOpen />
           </button>
           <div className="grow" data-tauri-drag-region />
-          <button title={tr("设置")} onClick={() => show("settings")}>
+          <button aria-label={tr("设置")} onClick={() => show("settings")}>
             <Settings2 />
           </button>
         </div>
@@ -246,7 +247,7 @@ function App() {
                   initial={{ opacity: 0, x: 10 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: 10 }}
-                  title={tr("查看扫描提示")}
+                  aria-label={tr("查看扫描提示")}
                   onClick={() => show("folders")}
                 >
                   <TriangleAlert />
@@ -255,16 +256,16 @@ function App() {
               )}
             </AnimatePresence>
             <div className="window">
-              <button title={tr("最小化")} onClick={() => win.minimize()}>
+              <button aria-label={tr("最小化")} onClick={() => win.minimize()}>
                 <Minus />
               </button>
               <button
-                title={tr("最大化或还原")}
+                aria-label={tr("最大化或还原")}
                 onClick={() => win.toggleMaximize()}
               >
                 <Square />
               </button>
-              <button title={tr("关闭")} onClick={() => win.close()}>
+              <button aria-label={tr("关闭")} onClick={() => win.close()}>
                 <X />
               </button>
             </div>
@@ -358,7 +359,7 @@ function App() {
                       <p>{p}</p>
                     </div>
                     <button
-                      title={tr("移出曲库")}
+                      aria-label={tr("移出曲库")}
                       disabled={busy}
                       onClick={() => scan(false, p)}
                     >

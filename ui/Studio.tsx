@@ -88,16 +88,16 @@ export function Studio({
           {tr("应用 TTML 到草稿")}
         </button>
         <div className="window">
-          <button title={tr("最小化")} onClick={() => win.minimize()}>
+          <button aria-label={tr("最小化")} onClick={() => win.minimize()}>
             <Minus />
           </button>
           <button
-            title={tr("最大化或还原")}
+            aria-label={tr("最大化或还原")}
             onClick={() => win.toggleMaximize()}
           >
             <Square />
           </button>
-          <button title={tr("关闭")} onClick={() => win.close()}>
+          <button aria-label={tr("关闭")} onClick={() => win.close()}>
             <X />
           </button>
         </div>
@@ -109,7 +109,7 @@ export function Studio({
       )}
       <iframe
         ref={frame}
-        title="AMLL TTML Tool"
+        aria-label="AMLL TTML Tool"
         src="./studio/index.html"
         allow="cross-origin-isolated; autoplay"
       />

@@ -68,7 +68,7 @@ export function Editor({
       <div className="column">
         <div className="hero">
           <button
-            title={tr("管理封面")}
+            aria-label={tr("管理封面")}
             onClick={() => switchTo(2)}
             className="sleeve"
           >
@@ -84,7 +84,7 @@ export function Editor({
             </span>
           </button>
           <div className="grow track-heading">
-            <h1 title={title(draft)}>{title(draft)}</h1>
+            <h1 data-tip={title(draft)}>{title(draft)}</h1>
             <p>
               {draft.fields.artist || tr("未知歌手")} ·{" "}
               {draft.fields.album || tr("未知专辑")}

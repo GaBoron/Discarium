@@ -64,7 +64,6 @@ export function Picker({
         type="button"
         ref={trigger}
         disabled={disabled}
-        title={label}
         aria-label={label + " · " + value}
         aria-expanded={open}
         aria-haspopup="listbox"

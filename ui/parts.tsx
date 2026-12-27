@@ -21,7 +21,11 @@ export function Cover({ path, src }: { path: string; src?: string }) {
   return src ? (
     <img className="art" src={src} alt={tr("专辑封面")} />
   ) : (
-    <span className="art placeholder" style={{ color }} title={tr("没有封面")}>
+    <span
+      className="art placeholder"
+      style={{ color }}
+      data-tip={tr("没有封面")}
+    >
       <Disc3 size="61%" strokeWidth={1.35} />
     </span>
   );
