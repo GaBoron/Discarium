@@ -1,6 +1,6 @@
 import { text as tr, message } from "./locale";
 import { useLayoutEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
+
 import { ArrowLeft, Check, Minus, Square, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, file, title, type Track } from "./model";
@@ -69,12 +69,7 @@ export function Studio({
     }
   }
   return (
-    <motion.section
-      className="studio column"
-      initial={{ x: "100%" }}
-      animate={{ x: "0%" }}
-      exit={{ x: "100%" }}
-    >
+    <section className="studio column">
       <header data-tauri-drag-region>
         <button onClick={back}>
           <ArrowLeft />
@@ -113,6 +108,6 @@ export function Studio({
         src="./studio/index.html"
         allow="cross-origin-isolated; autoplay"
       />
-    </motion.section>
+    </section>
   );
 }

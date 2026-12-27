@@ -23,6 +23,7 @@ const english: Record<string, string> = {
   编辑器加载超时: "Editor timed out",
   "加载失败 · ": "Load failed · ",
   请先添加歌词行: "Add a lyric line first",
+  回到打轴窗口: "Show timing window",
   返回曲库: "Back to library",
   "正在载入音频…": "Loading audio…",
   "应用 TTML 到草稿": "Apply TTML to draft",
@@ -150,8 +151,8 @@ const english: Record<string, string> = {
   暂停: "Pause",
   播放: "Play",
   播放位置: "Playback position",
-  "每行一句，修改自动保留在草稿中":
-    "One line per cue. Edits stay in the draft.",
+  "每行一句，点击完成后应用到草稿":
+    "One line per cue. Click Done to apply to the draft.",
   "已到末行，可选中任意行重新打点": "End reached. Select a line to retime it.",
   "选中一行，按下打点后自动前进":
     "Select a line. Each cue advances to the next.",

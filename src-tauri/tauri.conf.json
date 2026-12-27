@@ -27,14 +27,23 @@
       "capabilities": [
         {
           "identifier": "desktop",
-          "windows": ["main"],
+          "windows": ["main", "studio"],
           "permissions": [
+            "core:window:allow-set-focus",
+            "core:window:allow-unminimize",
             "core:default",
             "core:window:allow-start-dragging",
             "core:window:allow-toggle-maximize",
             "core:window:allow-minimize",
             "core:window:allow-close",
             "core:window:allow-destroy"
+          ]
+        },
+        {
+          "identifier": "launch",
+          "windows": ["main"],
+          "permissions": [
+            "core:webview:allow-create-webview-window"
           ]
         }
       ]

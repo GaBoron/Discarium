@@ -24,8 +24,7 @@ import { Picker } from "./Picker";
 import { Sidebar } from "./Sidebar";
 import { Editor } from "./Editor";
 import { Lookup } from "./Lookup";
-import { Studio } from "./Studio";
-import { LyricTiming } from "./LyricTiming";
+import { TimingWindow, openTiming, focusTiming } from "./TimingWindow";
 import { Batch } from "./Batch";
 import "./style.css";
 import "./tips";
@@ -63,13 +62,11 @@ function App() {
   const answer = useRef<(ok: boolean) => void>(undefined);
   function discard(exiting = false) {
     if (answer.current) return false;
-    if (!dirty && panel !== "studio") return true;
+    if (!dirty) return true;
     ask(
-      !exiting && panel === "studio"
-        ? tr("离开制作页并放弃未应用的编辑？")
-        : exiting
-          ? tr("放弃未保存的修改并退出？")
-          : tr("放弃这首歌尚未保存的修改？"),
+      exiting
+        ? tr("放弃未保存的修改并退出？")
+        : tr("放弃这首歌尚未保存的修改？"),
     );
     return new Promise<boolean>((resolve) => {
       answer.current = resolve;
@@ -94,7 +91,12 @@ function App() {
     const unlisten = win.onCloseRequested((e) => {
       const v = active.current;
       if (v.writing || v.panel === "batch") return e.preventDefault();
-      if (v.dirty || v.panel === "studio") {
+      if (v.panel === "studio") {
+        e.preventDefault();
+        void focusTiming();
+        return;
+      }
+      if (v.dirty) {
         e.preventDefault();
         Promise.resolve(v.discard(true)).then((ok) => {
           if (ok) quitting.current = true;
@@ -113,8 +115,21 @@ function App() {
     }
   }, [notice]);
   function launchStudio() {
+    launchTiming(false);
+  }
+  function launchTiming(line: boolean) {
+    if (!draft || busy || writing || panel) return;
     ++serial.current;
     show("studio");
+    openTiming(draft, line, (lyrics) => {
+      update((current) =>
+        current?.path === draft.path
+          ? { ...current, fields: { ...current.fields, lyrics } }
+          : current,
+      );
+    })
+      .catch((e) => report(message(e)))
+      .finally(() => show(""));
   }
   async function open(t: Track, force = false, row?: HTMLElement) {
     if (
@@ -296,10 +311,7 @@ function App() {
                   }}
                   undo={() => update(track)}
                   studio={launchStudio}
-                  makeLyrics={() => {
-                    ++serial.current;
-                    show("timing");
-                  }}
+                  makeLyrics={() => launchTiming(true)}
                   lookup={(lyrics) => {
                     ++serial.current;
                     show(lyrics ? "lyrics" : "lookup");
@@ -461,28 +473,10 @@ function App() {
               close={() => show("")}
             />
           )}
-          {panel === "studio" && draft && (
-            <Studio
-              key="studio"
-              track={draft}
-              back={async () => {
-                if (await discard()) show("");
-              }}
-              apply={(lyrics) => {
-                update({ ...draft, fields: { ...draft.fields, lyrics } });
-                show("");
-              }}
-            />
-          )}
-          {panel === "timing" && draft && (
-            <LyricTiming
-              key={panel}
-              track={draft}
-              change={(lyrics) =>
-                update({ ...draft, fields: { ...draft.fields, lyrics } })
-              }
-              close={() => show("")}
-            />
+          {panel === "studio" && (
+            <button className="toast" onClick={focusTiming}>
+              {tr("回到打轴窗口")}
+            </button>
           )}
           {panel === "batch" && (
             <Batch
@@ -565,4 +559,6 @@ function App() {
     </MotionConfig>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  win.label === "studio" ? <TimingWindow /> : <App />,
+);

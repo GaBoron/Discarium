@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, Undo2, Timer } from "lucide-react";
 import { api, title, type Track } from "./model";
 import { clock, lyricRows, markLine } from "./lrc";
-import { Sheet } from "./parts";
 
 export function LyricTiming({
   track,
@@ -79,7 +78,7 @@ export function LyricTiming({
     report(tr("无法播放此格式，可拖动进度条手动打点。"));
   }
   return (
-    <Sheet title={tr("制作歌词")} close={done}>
+    <section className="sheet timing-window">
       <b>{title(track)}</b>
       <audio
         ref={audio}
@@ -126,7 +125,7 @@ export function LyricTiming({
       <div className="line">
         <small className="grow">
           {editing
-            ? tr("每行一句，修改自动保留在草稿中")
+            ? tr("每行一句，点击完成后应用到草稿")
             : cursor === rows.length
               ? tr("已到末行，可选中任意行重新打点")
               : tr("选中一行，按下打点后自动前进")}
@@ -184,6 +183,6 @@ export function LyricTiming({
           {tr("打点并下一行")}
         </button>
       </footer>
-    </Sheet>
+    </section>
   );
 }

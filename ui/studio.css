@@ -1,8 +1,14 @@
-.studio {
+.studio.column {
+  height: 100dvh;
   position: fixed;
   inset: 0;
   background: var(--surface, white);
   z-index: 10;
+}
+.studio header b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .studio header {
   padding: 0 0 0 12px;
@@ -22,4 +28,9 @@
   overflow-wrap: anywhere;
   max-height: 72px;
   overflow: auto;
+}
+.sheet.timing-window {
+  width: 100%;
+  inset: 0;
+  padding-top: 20px;
 }
