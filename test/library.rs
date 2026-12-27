@@ -1138,3 +1138,5 @@ fn library_cache_sentinel_and_junction_safety() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+mod tag_fidelity;

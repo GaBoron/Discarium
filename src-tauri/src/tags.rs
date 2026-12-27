@@ -2,10 +2,12 @@ use ItemKey::*;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use lofty::{
-    config::WriteOptions,
+    config::{ParseOptions, ParsingMode, WriteOptions},
+    file::TaggedFile,
     picture::{Picture, PictureType},
     prelude::*,
-    tag::{Tag, TagType},
+    probe::Probe,
+    tag::{ItemValue, Tag, TagItem, TagType},
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Cursor, path::Path, time::UNIX_EPOCH};
@@ -67,14 +69,40 @@ pub fn stamp_file(file: &fs::File) -> Result<String> {
         m.modified()?.duration_since(UNIX_EPOCH)?.as_nanos()
     ))
 }
-fn read_tag(path: &Path) -> Result<(Tag, lofty::properties::FileProperties)> {
-    let file = lofty::read_from_path(path)?;
-    let tag = file
-        .primary_tag()
-        .cloned()
-        .unwrap_or_else(|| Tag::new(file.primary_tag_type()));
-    Ok((tag, file.properties().clone()))
+// Only the native primary container is edited. Legacy containers supply missing
+// fields individually, with ID3v1 last even when it occurs first on disk.
+fn ordered(file: &TaggedFile) -> Vec<&Tag> {
+    let mut tags: Vec<_> = file.tags().iter().collect();
+    tags.sort_by_key(|t| match t.tag_type() {
+        kind if kind == file.primary_tag_type() => 0,
+        TagType::Id3v2 => 1,
+        TagType::Ape => 2,
+        TagType::Id3v1 => 4,
+        _ => 3,
+    });
+    tags
 }
+
+fn fields(tags: &[&Tag], summary: bool) -> Fields {
+    let mut fields = Fields::new();
+    for (name, key) in KEYS {
+        if summary && matches!(key, Lyrics | Comment) {
+            continue;
+        }
+        for tag in tags {
+            let value = tag
+                .get_strings(key_for(tag, key))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !value.is_empty() {
+                fields.insert(name.into(), value);
+                break;
+            }
+        }
+    }
+    fields
+}
+
 fn key_for(tag: &Tag, key: ItemKey) -> ItemKey {
     if key == Lyrics
         && (tag.tag_type() == TagType::Id3v2
@@ -129,38 +157,35 @@ pub fn thumbnail_from_data_url(data: &str) -> Result<Vec<u8>> {
     thumbnail_bytes(&bytes)
 }
 
-fn thumbnail(bytes: &[u8]) -> Result<String> {
-    Ok(jpeg_data_url(&thumbnail_bytes(bytes)?))
-}
-
-pub fn read_summary(path: &Path) -> Result<(Track, Option<Vec<u8>>)> {
-    let version = stamp(path)?;
-    let (tag, p) = read_tag(path)?;
-    let mut fields = Fields::new();
-    let embedded = tag.get(key_for(&tag, Lyrics)).is_some();
-    for (name, key) in KEYS {
-        if matches!(key, Lyrics | Comment) {
-            continue;
-        }
-        let value = tag
-            .get_strings(key_for(&tag, key))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !value.is_empty() {
-            fields.insert(name.into(), value);
-        }
-    }
-    let (cover, cover_state, thumb) = match picture_index(&tag) {
+fn describe(
+    path: &Path,
+    version: String,
+    file: &TaggedFile,
+    summary: bool,
+) -> Result<(Track, Option<Vec<u8>>)> {
+    let tags = ordered(file);
+    let p = file.properties();
+    let embedded = tags.iter().any(|tag| tag.contains(key_for(tag, Lyrics)));
+    let picture = tags
+        .iter()
+        .find_map(|tag| picture_index(tag).map(|i| &tag.pictures()[i]));
+    let (cover, cover_state, thumb) = match picture {
         None => (String::new(), CoverState::None, None),
-        Some(i) => match thumbnail_bytes(tag.pictures()[i].data()) {
-            Ok(jpeg) => (jpeg_data_url(&jpeg), CoverState::Ready, Some(jpeg)),
+        Some(pic) => match thumbnail_bytes(pic.data()).and_then(|jpeg| {
+            if summary {
+                Ok((jpeg_data_url(&jpeg), Some(jpeg)))
+            } else {
+                Ok((artwork(pic.data())?, None))
+            }
+        }) {
+            Ok((url, bytes)) => (url, CoverState::Ready, bytes),
             Err(_) => (String::new(), CoverState::Unreadable, None),
         },
     };
     Ok((
         Track {
             path: path.to_string_lossy().into_owned(),
-            fields,
+            fields: fields(&tags, summary),
             cover,
             cover_state,
             stamp: version,
@@ -174,71 +199,155 @@ pub fn read_summary(path: &Path) -> Result<(Track, Option<Vec<u8>>)> {
     ))
 }
 
-pub fn read(path: &Path, summary: bool) -> Result<Track> {
-    if summary {
-        return read_summary(path).map(|(track, _)| track);
-    }
-    let version = stamp(path)?;
-    let (tag, p) = read_tag(path)?;
-    let mut fields = Fields::new();
-    let embedded = tag.get(key_for(&tag, Lyrics)).is_some();
-    for (name, key) in KEYS {
-        let value = tag
-            .get_strings(key_for(&tag, key))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !value.is_empty() {
-            fields.insert(name.into(), value);
-        }
-    }
-    let (cover, cover_state) = match picture_index(&tag) {
-        None => (String::new(), CoverState::None),
-        Some(i) => match artwork(tag.pictures()[i].data()) {
-            Ok(url) => (url, CoverState::Ready),
-            Err(_) => (String::new(), CoverState::Unreadable),
-        },
-    };
-    Ok(Track {
-        path: path.to_string_lossy().into_owned(),
-        fields,
-        cover,
-        cover_state,
-        stamp: version,
-        seconds: p.duration().as_secs(),
-        bitrate: p.audio_bitrate().unwrap_or_default(),
-        hz: p.sample_rate().unwrap_or_default(),
-        size: path.metadata()?.len(),
-        embedded,
-    })
+pub fn read_summary(path: &Path) -> Result<(Track, Option<Vec<u8>>)> {
+    describe(path, stamp(path)?, &lofty::read_from_path(path)?, true)
 }
 
-pub fn edit(tmp: &Path, patch: &Fields, cover: Option<&str>) -> Result<Track> {
-    let (mut tag, _) = read_tag(tmp)?;
+pub fn read(path: &Path, summary: bool) -> Result<Track> {
+    Ok(describe(path, stamp(path)?, &lofty::read_from_path(path)?, summary)?.0)
+}
+
+fn patch_fields(tag: &mut Tag, patch: &Fields) -> Result<()> {
     for (name, value) in patch {
         let key = KEYS.iter().find(|(n, _)| n == name).context("未知标签")?.1;
-        let actual = key_for(&tag, key);
-        tag.remove_key(actual);
-        if !value.is_empty() {
+        let actual = key_for(tag, key);
+        let multiple = matches!(key, TrackArtist | AlbumArtist | Genre | Composer | Lyricist);
+        ensure!(!value.contains('\0'), "{name} 包含空字符");
+        // A displayed newline in one existing value is indistinguishable from
+        // two entries. Leave unchanged projections intact, including qualifiers.
+        if tag.get_strings(actual).collect::<Vec<_>>().join("\n") == *value && !value.is_empty() {
+            continue;
+        }
+        if multiple {
             ensure!(
-                tag.insert_text(actual, value.clone()),
-                "文件格式不支持 {name}"
+                !tag.get_strings(actual).any(|v| v.contains('\n')),
+                "{name} 含有无法区分的换行"
+            );
+        } else {
+            ensure!(
+                tag.get_items(actual).count() <= 1,
+                "{name} 有多个条目，无法确定编辑目标"
+            );
+        }
+        if key == Lyrics {
+            ensure!(
+                !(tag.contains(Lyrics) && tag.contains(UnsyncLyrics)),
+                "存在多种歌词，无法确定编辑目标"
+            );
+        }
+        let original = tag.get(actual).cloned();
+        tag.remove_key(actual);
+        if value.is_empty() {
+            continue;
+        }
+        if matches!(key, TrackNumber | DiscNumber) {
+            ensure!(
+                value
+                    .parse::<u32>()
+                    .is_ok_and(|n| n > 0 && n.to_string() == *value),
+                "{name} 请输入正整数，总数将单独保留"
+            );
+        }
+        for part in value.splitn(if multiple { usize::MAX } else { 1 }, '\n') {
+            ensure!(!part.is_empty(), "{name} 含有空条目");
+            let mut item = TagItem::new(actual, ItemValue::Text(part.into()));
+            if let Some(old) = &original {
+                item.set_lang(*old.lang());
+                item.set_description(old.description().into());
+            }
+            ensure!(tag.push(item), "文件格式不支持 {name}");
+        }
+    }
+    Ok(())
+}
+
+fn patch_cover(tag: &mut Tag, data: &str) -> Result<()> {
+    let index = picture_index(tag);
+    if data.is_empty() {
+        if let Some(i) = index {
+            tag.remove_picture(i);
+        }
+    } else {
+        ensure!(data.len() <= 23_000_000, "封面超过 16 MB");
+        let bytes = STANDARD.decode(data.split_once(',').context("封面数据错误")?.1)?;
+        ensure!(artwork(&bytes)? == data, "封面数据错误");
+        thumbnail_bytes(&bytes)?;
+        let mut pic = Picture::from_reader(&mut Cursor::new(bytes))?;
+        if tag.tag_type() != TagType::Mp4Ilst {
+            pic.set_pic_type(PictureType::CoverFront);
+        }
+        tag.set_picture(index.unwrap_or(tag.pictures().len()), pic);
+    }
+    Ok(())
+}
+
+fn strict_read(path: &Path) -> Result<TaggedFile> {
+    Ok(Probe::open(path)?
+        .guess_file_type()?
+        .options(ParseOptions::new().parsing_mode(ParsingMode::Strict))
+        .read()?)
+}
+
+// clear() removes generic items and pictures but retains Lofty's native
+// companion, including custom keys that never appear in Tag::items().
+fn remainder(tag: &Tag) -> Result<Vec<u8>> {
+    let mut native = tag.clone();
+    native.clear();
+    let mut bytes = Vec::new();
+    native.dump_to(&mut bytes, WriteOptions::new().implicit_truncation(false))?;
+    Ok(bytes)
+}
+
+fn verify_tag(expected: &Tag, actual: &Tag) -> Result<()> {
+    // Different keys may move during serialization. Within a key, order,
+    // multiplicity, language and description must survive.
+    let mut keys = std::collections::HashSet::new();
+    for item in expected.items().chain(actual.items()) {
+        let key = item.key();
+        if keys.insert(key) {
+            ensure!(
+                expected.get_items(key).eq(actual.get_items(key)),
+                "{key:?} 回读不一致"
             );
         }
     }
+    ensure!(
+        expected.pictures() == actual.pictures(),
+        "图片内容、类型或顺序发生变化"
+    );
+    ensure!(
+        remainder(expected)? == remainder(actual)?,
+        "自定义标签回读不一致"
+    );
+    Ok(())
+}
+
+pub fn edit(tmp: &Path, patch: &Fields, cover: Option<&str>) -> Result<Track> {
+    let mut before = strict_read(tmp)?;
+    let kind = before.primary_tag_type();
+    let mut tag = before.remove(kind).unwrap_or_else(|| Tag::new(kind));
+    patch_fields(&mut tag, patch)?;
     if let Some(data) = cover {
-        if let Some(index) = picture_index(&tag) {
-            tag.remove_picture(index);
-        }
-        if !data.is_empty() {
-            let bytes = STANDARD.decode(data.split_once(',').context("封面数据错误")?.1)?;
-            thumbnail(&bytes)?;
-            let mut pic = Picture::from_reader(&mut Cursor::new(bytes))?;
-            pic.set_pic_type(PictureType::CoverFront);
-            tag.push_picture(pic);
-        }
+        ensure!(
+            picture_index(&tag).is_some()
+                || !before.tags().iter().any(|t| picture_index(t).is_some()),
+            "所选封面位于只读的次要标签中"
+        );
+        patch_cover(&mut tag, data)?;
     }
-    tag.save_to_path(tmp, WriteOptions::default())?;
-    let verified = read(tmp, false)?;
+    tag.save_to_path(tmp, WriteOptions::new().implicit_truncation(false))?;
+    let after = strict_read(tmp)?;
+    ensure!(before.file_type() == after.file_type(), "文件类型发生变化");
+    let empty = Tag::new(kind);
+    verify_tag(&tag, after.primary_tag().unwrap_or(&empty))?;
+    ensure!(
+        before.tags().len() == after.tags().iter().filter(|t| t.tag_type() != kind).count(),
+        "标签容器数量发生变化"
+    );
+    for other in before.tags() {
+        verify_tag(other, after.tag(other.tag_type()).context("次要标签丢失")?)?;
+    }
+    let verified = describe(tmp, stamp(tmp)?, &after, false)?.0;
     for (name, value) in patch {
         ensure!(
             verified
@@ -247,10 +356,11 @@ pub fn edit(tmp: &Path, patch: &Fields, cover: Option<&str>) -> Result<Track> {
                 .map(String::as_str)
                 .unwrap_or_default()
                 == value,
-            "{name} 回读不一致，请检查格式。未写入原文件"
+            "{name} 回读不一致或仍有次要标签值，未写入原文件"
         );
     }
-    if let Some(data) = cover {
+    // Removing just the selected picture may reveal another front or untyped picture.
+    if let Some(data) = cover.filter(|data| !data.is_empty()) {
         ensure!(verified.cover == data, "封面回读不一致，未写入原文件")
     }
     Ok(verified)
