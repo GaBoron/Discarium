@@ -1,5 +1,33 @@
+main > aside {
+  grid-area: 1 / 2;
+}
+main > article {
+  grid-area: 1 / 3;
+}
 main.making > :is(aside, article) {
-  display: none;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  main > :is(aside, article) {
+    transition:
+      opacity 220ms var(--ease),
+      translate 260ms var(--ease),
+      background-color 0.22s,
+      color 0.22s,
+      border-color 0.22s;
+  }
+  main.making > :is(aside, article) {
+    translate: 0 -16px;
+  }
+  .studio.column {
+    animation: studio-enter 260ms var(--ease);
+  }
+}
+@keyframes studio-enter {
+  from {
+    opacity: 0;
+    translate: 0 20px;
+  }
 }
 .studio.column {
   grid-column: 2 / -1;
