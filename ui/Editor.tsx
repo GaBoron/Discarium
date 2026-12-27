@@ -195,10 +195,12 @@ export function Editor({
         </div>
       </div>
       <footer>
-        <button className="pale" onClick={() => lookup()}>
-          <Search />
-          {tr("在线匹配")}
-        </button>
+        {tab === 0 && (
+          <button className="pale" onClick={() => lookup()}>
+            <Search />
+            {tr("在线匹配")}
+          </button>
+        )}
         <div className="grow" />
         <AnimatePresence>
           {dirty && (

@@ -22,10 +22,13 @@ export function Picker({
   const list = useRef<HTMLDivElement>(null);
   const id = useId();
   useLayoutEffect(() => {
-    if (open)
-      list.current
-        ?.querySelector<HTMLButtonElement>('[aria-selected="true"]')
-        ?.focus({ preventScroll: true });
+    if (open) {
+      const selected = list.current?.querySelector<HTMLButtonElement>(
+        '[aria-selected="true"]',
+      );
+      selected?.focus({ preventScroll: true });
+      selected?.scrollIntoView({ block: "nearest" });
+    }
   }, [open]);
   function close() {
     setOpen(false);
