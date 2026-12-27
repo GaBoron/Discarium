@@ -72,7 +72,23 @@ fn roundtrip() -> anyhow::Result<()> {
         assert!(!cleared.embedded && cleared.cover.is_empty());
         assert_eq!(cleared.fields["artist"], "甲");
     }
+    for name in [
+        "cover.jpg",
+        "video.mp4",
+        "notes.lrc",
+        "other.MP3",
+        ".discarium-copy.flac",
+    ] {
+        fs::write(songs.join(name), "unrelated file")?;
+    }
     lib.change(Some(root.clone()), None)?;
+    let mixed = lib.scan(true, |_, _| {})?;
+    assert!(mixed.warnings.is_empty(), "{:?}", mixed.warnings);
+    assert_eq!(mixed.tracks.len(), 6);
+    fs::write(songs.join("broken.flac"), b"fLaC\x00\x00\x00\x22")?;
+    let broken = lib.scan(false, |_, _| {})?;
+    assert_eq!(broken.warnings.len(), 1);
+    assert!(broken.warnings[0].contains("broken.flac"));
     assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 6);
     assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 6);
     lib.check(&songs.join("静音.mp3"))?;

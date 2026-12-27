@@ -112,17 +112,7 @@ impl Library {
                     .to_ascii_lowercase();
                 if !matches!(
                     ext.as_str(),
-                    "mp3"
-                        | "flac"
-                        | "ogg"
-                        | "opus"
-                        | "m4a"
-                        | "mp4"
-                        | "wav"
-                        | "aif"
-                        | "aiff"
-                        | "ape"
-                        | "wv"
+                    "mp3" | "flac" | "ogg" | "opus" | "m4a" | "wav" | "aif" | "aiff" | "ape" | "wv"
                 ) {
                     continue;
                 }
@@ -158,7 +148,7 @@ impl Library {
                 scope.spawn(move || {
                     for path in chunk {
                         let result =
-                            tags::read(path, true).map_err(|e| format!("{} · {e}", path.display()));
+                            scan_track(path).map_err(|e| format!("{} · {e}", path.display()));
                         if sender.send(result).is_err() {
                             break;
                         }
@@ -169,7 +159,8 @@ impl Library {
             let mut last = std::time::Instant::now();
             for (i, result) in receiver.into_iter().enumerate() {
                 match result {
-                    Ok(t) => tracks.push(t),
+                    Ok(Some(t)) => tracks.push(t),
+                    Ok(None) => {}
                     Err(e) => warnings.push(e),
                 }
                 if last.elapsed().as_millis() > 100 || i + 1 == pending.len() {
@@ -202,5 +193,21 @@ impl Library {
             cache: self.cache.clone(),
             bytes: self.cache.metadata().map(|m| m.len()).unwrap_or_default(),
         })
+    }
+}
+
+fn scan_track(path: &Path) -> Result<Option<Track>> {
+    // Only probe failed candidates so a misleading extension doesn't generate a tag error.
+    match tags::read(path, true) {
+        Ok(track) => Ok(Some(track)),
+        Err(error) => {
+            let file = std::io::BufReader::new(fs::File::open(path)?);
+            let probe = lofty::probe::Probe::new(file).guess_file_type()?;
+            if probe.file_type().is_none() {
+                Ok(None)
+            } else {
+                Err(error)
+            }
+        }
     }
 }
