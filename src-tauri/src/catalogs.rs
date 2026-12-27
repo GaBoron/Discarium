@@ -517,6 +517,7 @@ pub fn parse_search(raw: &str, source: &str) -> Result<Vec<Candidate>> {
     Ok(list)
 }
 
+#[allow(dead_code)]
 pub fn lyrics(id: &str, source: &str) -> Result<String> {
     lyrics_with_context(id, source, None)
 }

@@ -775,6 +775,7 @@ fn online_catalog_cache_concurrency_backoff_and_checksum() -> anyhow::Result<()>
                 fields,
                 image: String::new(),
                 seconds: 0,
+                ..Default::default()
             },
             keywords: title.to_lowercase(),
             path: path.into(),
