@@ -40,7 +40,10 @@ fn roundtrip() -> anyhow::Result<()> {
     );
     fs::write(&lib.config, "[]")?;
     lib.change(Some(songs.clone()), None)?;
-    for ext in ["mp3", "flac", "m4a", "ogg", "opus", "wav"] {
+    let formats = [
+        "mp3", "flac", "m4a", "ogg", "opus", "wav", "aif", "aiff", "wv",
+    ];
+    for ext in formats {
         let p = songs.join(format!("静音.{ext}"));
         assert!(
             Command::new("ffmpeg")
@@ -56,6 +59,11 @@ fn roundtrip() -> anyhow::Result<()> {
                     "-metadata",
                     "title=旧标题"
                 ])
+                .args(if ext == "aif" {
+                    &["-f", "aiff"][..]
+                } else {
+                    &[]
+                })
                 .arg(&p)
                 .status()?
                 .success()
@@ -64,8 +72,8 @@ fn roundtrip() -> anyhow::Result<()> {
         let track = tags::read(&p, false)?;
         let patch = tags::Fields::from([
             ("title".into(), "测试曲目".into()),
-            ("artist".into(), "甲".into()),
-            ("lyrics".into(), "[00:00]测试".into()),
+            ("artist".into(), "甲\n乙".into()),
+            ("lyrics".into(), "[00:00]测试\n[00:01]合成".into()),
             ("track".into(), "2".into()),
         ]);
         let mut png = std::io::Cursor::new(vec![]);
@@ -95,7 +103,16 @@ fn roundtrip() -> anyhow::Result<()> {
             )
         })?;
         assert!(!cleared.embedded && cleared.cover.is_empty());
-        assert_eq!(cleared.fields["artist"], "甲");
+        assert_eq!(cleared.fields["artist"], "甲\n乙");
+        {
+            use lofty::prelude::*;
+            let file = lofty::read_from_path(&p)?;
+            let tag = file.primary_tag().unwrap();
+            assert_eq!(
+                tag.get_strings(ItemKey::TrackArtist).collect::<Vec<_>>(),
+                ["甲", "乙"]
+            );
+        }
         let status = journal.status(Some(&p))?;
         assert_eq!(status.pending, 0);
         let previous = status.current.unwrap().copy.path;
@@ -120,13 +137,13 @@ fn roundtrip() -> anyhow::Result<()> {
     lib.change(Some(music.clone()), None)?;
     let mixed = lib.scan(true, |_, _| {})?;
     assert!(mixed.warnings.is_empty(), "{:?}", mixed.warnings);
-    assert_eq!(mixed.tracks.len(), 6);
+    assert_eq!(mixed.tracks.len(), formats.len());
     fs::write(songs.join("broken.flac"), b"fLaC\x00\x00\x00\x22")?;
     let broken = lib.scan(false, |_, _| {})?;
     assert_eq!(broken.warnings.len(), 1);
     assert!(broken.warnings[0].contains("broken.flac"));
-    assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 6);
-    assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 6);
+    assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), formats.len());
+    assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), formats.len());
     lib.check(&songs.join("静音.mp3"))?;
     lib.change(None, Some(music.clone()))?;
     lib.change(None, Some(songs.clone()))?;

@@ -1,9 +1,12 @@
+#[path = "tag_audio.rs"]
+mod audio;
 use ItemKey::*;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use lofty::{
+    ape::{ApeItem, ApeTag},
     config::{ParseOptions, ParsingMode, WriteOptions},
-    file::TaggedFile,
+    file::{FileType, TaggedFile},
     picture::{Picture, PictureType},
     prelude::*,
     probe::Probe,
@@ -157,6 +160,26 @@ pub fn thumbnail_from_data_url(data: &str) -> Result<Vec<u8>> {
     thumbnail_bytes(&bytes)
 }
 
+// Lofty keeps APE pictures as native binary items, outside Tag::pictures.
+// The filename before the NUL belongs to the cover, not to its image bytes.
+const APE_FRONT: &str = "Cover Art (Front)";
+const APE_OTHER: &str = "Cover Art (Other)";
+
+fn ape_cover(tag: &ApeTag) -> Option<&ApeItem> {
+    tag.get(APE_FRONT).or_else(|| tag.get(APE_OTHER))
+}
+
+fn selected(tag: &Tag) -> Option<std::borrow::Cow<'_, [u8]>> {
+    if tag.tag_type() == TagType::Ape {
+        let native = ApeTag::from(tag.clone());
+        let item = ape_cover(&native)?;
+        let bytes = item.value().binary().unwrap_or_default();
+        let data = bytes.splitn(2, |&b| b == 0).nth(1).unwrap_or_default();
+        return Some(data.to_vec().into());
+    }
+    picture_index(tag).map(|i| tag.pictures()[i].data().into())
+}
+
 fn describe(
     path: &Path,
     version: String,
@@ -166,16 +189,14 @@ fn describe(
     let tags = ordered(file);
     let p = file.properties();
     let embedded = tags.iter().any(|tag| tag.contains(key_for(tag, Lyrics)));
-    let picture = tags
-        .iter()
-        .find_map(|tag| picture_index(tag).map(|i| &tag.pictures()[i]));
+    let picture = tags.iter().find_map(|tag| selected(tag));
     let (cover, cover_state, thumb) = match picture {
         None => (String::new(), CoverState::None, None),
-        Some(pic) => match thumbnail_bytes(pic.data()).and_then(|jpeg| {
+        Some(pic) => match thumbnail_bytes(&pic).and_then(|jpeg| {
             if summary {
                 Ok((jpeg_data_url(&jpeg), Some(jpeg)))
             } else {
-                Ok((artwork(pic.data())?, None))
+                Ok((artwork(&pic)?, None))
             }
         }) {
             Ok((url, bytes)) => (url, CoverState::Ready, bytes),
@@ -261,18 +282,45 @@ fn patch_fields(tag: &mut Tag, patch: &Fields) -> Result<()> {
     Ok(())
 }
 
+fn decode_cover(data: &str) -> Result<Picture> {
+    ensure!(data.len() <= 23_000_000, "封面超过 16 MB");
+    let bytes = STANDARD.decode(data.split_once(',').context("封面数据错误")?.1)?;
+    ensure!(artwork(&bytes)? == data, "封面数据错误");
+    thumbnail_bytes(&bytes)?;
+    Ok(Picture::from_reader(&mut Cursor::new(bytes))?)
+}
+
 fn patch_cover(tag: &mut Tag, data: &str) -> Result<()> {
+    if tag.tag_type() == TagType::Ape {
+        let mut companion = tag.clone();
+        companion.clear();
+        let mut native = ApeTag::from(companion);
+        if let Some(item) = ape_cover(&native) {
+            ensure!(item.value().binary().is_some(), "APEv2 封面不是二进制数据");
+            let key = item.key().to_owned();
+            native.remove(&key);
+        }
+        if !data.is_empty() {
+            let picture = decode_cover(data)?;
+            native.insert(ApeItem::new(
+                APE_FRONT.into(),
+                ItemValue::Binary(picture.as_ape_bytes()),
+            )?);
+        }
+        let mut updated = Tag::from(native);
+        for item in tag.items() {
+            updated.push_unchecked(item.clone());
+        }
+        *tag = updated;
+        return Ok(());
+    }
     let index = picture_index(tag);
     if data.is_empty() {
         if let Some(i) = index {
             tag.remove_picture(i);
         }
     } else {
-        ensure!(data.len() <= 23_000_000, "封面超过 16 MB");
-        let bytes = STANDARD.decode(data.split_once(',').context("封面数据错误")?.1)?;
-        ensure!(artwork(&bytes)? == data, "封面数据错误");
-        thumbnail_bytes(&bytes)?;
-        let mut pic = Picture::from_reader(&mut Cursor::new(bytes))?;
+        let mut pic = decode_cover(data)?;
         if tag.tag_type() != TagType::Mp4Ilst {
             pic.set_pic_type(PictureType::CoverFront);
         }
@@ -324,18 +372,45 @@ fn verify_tag(expected: &Tag, actual: &Tag) -> Result<()> {
 
 pub fn edit(tmp: &Path, patch: &Fields, cover: Option<&str>) -> Result<Track> {
     let mut before = strict_read(tmp)?;
+    // Lofty 0.26 buffers the complete file for these writers. Bound their
+    // input while leaving its streaming splice paths available for large PCM.
+    if matches!(
+        before.file_type(),
+        FileType::Mp4 | FileType::Opus | FileType::Vorbis | FileType::Ape | FileType::WavPack
+    ) {
+        ensure!(
+            tmp.metadata()?.len() <= 512 * 1024 * 1024,
+            "此格式写入时需整文件载入，超过 512 MiB 暂不支持"
+        );
+    }
     let kind = before.primary_tag_type();
     let mut tag = before.remove(kind).unwrap_or_else(|| Tag::new(kind));
     patch_fields(&mut tag, patch)?;
     if let Some(data) = cover {
         ensure!(
-            picture_index(&tag).is_some()
-                || !before.tags().iter().any(|t| picture_index(t).is_some()),
+            selected(&tag).is_some() || !before.tags().iter().any(|t| selected(t).is_some()),
             "所选封面位于只读的次要标签中"
         );
         patch_cover(&mut tag, data)?;
     }
-    tag.save_to_path(tmp, WriteOptions::new().implicit_truncation(false))?;
+    let media = audio::fingerprint(tmp, before.file_type())?;
+    let mut options = WriteOptions::new()
+        .implicit_truncation(false)
+        .lossy_text_encoding(false);
+    if before.file_type() == FileType::Wav {
+        // Do not leave old ID3 bytes in a JUNK chunk when a tag shrinks.
+        options = options.preferred_padding(0);
+    }
+    if kind == TagType::Ape {
+        // Native merging packs repeated text into one NUL-delimited APE item.
+        ApeTag::from(tag.clone()).save_to_path(tmp, options)?;
+    } else {
+        tag.save_to_path(tmp, options)?;
+    }
+    ensure!(
+        media == audio::fingerprint(tmp, before.file_type())?,
+        "音频数据发生变化，未写入原文件"
+    );
     let after = strict_read(tmp)?;
     ensure!(before.file_type() == after.file_type(), "文件类型发生变化");
     let empty = Tag::new(kind);

@@ -1,3 +1,22 @@
+//! Capability matrix for the synthetic fixtures in this module and roundtrip.
+//! All nine encoded extensions exercise title, independent artists, track,
+//! multiline lyrics, cover add/remove and byte-for-byte journal restoration.
+//!
+//! Extension    Editable primary     Read-only fallback / verification boundary
+//! mp3          ID3v2.3/4            ID3v1, APE and trailing bytes retained
+//! wav          ID3v2                RIFF INFO, all non-ID3 chunks retained
+//! aif, aiff    ID3v2                AIFF text, all non-ID3 chunks retained
+//! flac         Vorbis comments      STREAMINFO and encoded frames retained
+//! ogg, opus    Vorbis comments      single stream, non-comment packets and EOS
+//! m4a          MP4 ilst             untyped covers, mdat only for media integrity
+//! wv           APEv2                native binary covers, encoded stream retained
+//! ape          APEv2                header fixture only, no decoder acceptance
+//!
+//! Edits can normalize native encodings and padding. The string contract uses
+//! LF for artist, album artist, composer, lyricist and genre lists only. An
+//! embedded LF in a list element, ambiguous scalar duplicates, a legacy value
+//! resurfacing on deletion, or unrepresentable number pairs can prevent edits.
+//! Native extras are compared as exposed by Lofty, not as raw tag bytes.
 use super::{make_cover_png, tags, write_synthetic_wav};
 use anyhow::Result;
 use lofty::{
@@ -105,5 +124,138 @@ fn secondary_fallback_and_failed_delete() -> Result<()> {
     });
     assert!(failure.err().unwrap().to_string().contains("title"));
     assert_eq!(original, fs::read(&path)?);
+    Ok(())
+}
+
+#[test]
+fn ape_descriptor_and_custom_item() -> Result<()> {
+    use lofty::ape::{ApeItem, ApeTag};
+    use lofty::tag::ItemValue;
+    // Synthetic descriptor and header for tag I/O only, not decodable APE frames.
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("header.ape");
+    let mut header = vec![0u8; 256];
+    header[..4].copy_from_slice(b"MAC ");
+    header[4..6].copy_from_slice(&3990u16.to_le_bytes());
+    header[8..12].copy_from_slice(&52u32.to_le_bytes());
+    header[12..16].copy_from_slice(&24u32.to_le_bytes());
+    header[56..60].copy_from_slice(&73728u32.to_le_bytes());
+    header[60..64].copy_from_slice(&44100u32.to_le_bytes());
+    header[64..68].copy_from_slice(&1u32.to_le_bytes());
+    header[68..70].copy_from_slice(&16u16.to_le_bytes());
+    header[70..72].copy_from_slice(&2u16.to_le_bytes());
+    header[72..76].copy_from_slice(&44100u32.to_le_bytes());
+    fs::write(&path, &header)?;
+    let mut native = ApeTag::default();
+    native.insert(ApeItem::new(
+        "X-OPAQUE".into(),
+        ItemValue::Binary(vec![1, 2, 3, 4]),
+    )?);
+    native.save_to_path(&path, WriteOptions::default())?;
+    let result = tags::edit(
+        &path,
+        &tags::Fields::from([
+            ("title".into(), "合成".into()),
+            ("artist".into(), "一\n二".into()),
+        ]),
+        None,
+    )?;
+    assert_eq!(result.fields["title"], "合成");
+    let bytes = fs::read(&path)?;
+    assert!(bytes.starts_with(&header));
+    assert!(
+        bytes
+            .windows(13)
+            .any(|w| w == b"X-OPAQUE\0\x01\x02\x03\x04")
+    );
+    Ok(())
+}
+
+#[path = "../src-tauri/src/tag_audio.rs"]
+mod audio;
+
+#[test]
+fn same_length_sample_damage_and_truncated_chunk() -> Result<()> {
+    use lofty::file::FileType;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("pcm.wav");
+    write_synthetic_wav(&path, "one", "two", None)?;
+    let original = audio::fingerprint(&path, FileType::Wav)?;
+    let mut bytes = fs::read(&path)?;
+    let offset = bytes.windows(4).position(|v| v == b"data").unwrap();
+    bytes[offset + 8] ^= 1;
+    fs::write(&path, &bytes)?;
+    assert_ne!(original, audio::fingerprint(&path, FileType::Wav)?);
+    bytes[offset + 4..offset + 8].fill(255);
+    fs::write(&path, &bytes)?;
+    assert!(audio::fingerprint(&path, FileType::Wav).is_err());
+    Ok(())
+}
+
+#[test]
+fn legacy_id3_and_private_frame() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("mixed.mp3");
+    // Three MPEG-1 Layer III frames at 128 kb/s, 44100 Hz, with empty side info.
+    let mut frame = [0; 417];
+    frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0]);
+    let mut bytes = frame.repeat(3);
+    let mut legacy = [0; 128];
+    legacy[..9].copy_from_slice(b"TAGlegacy");
+    legacy[33..37].copy_from_slice(b"solo");
+    legacy[93..97].copy_from_slice(b"2001");
+    legacy[127] = 255;
+    bytes.extend_from_slice(&legacy);
+    fs::write(&path, &bytes)?;
+    assert_eq!(tags::read(&path, false)?.fields["title"], "legacy");
+    let private = b"PRIV\0\0\0\x08\0\0test\0\x01\x02\x03";
+    let mut mixed = b"ID3\x04\0\0\0\0\0\x12".to_vec();
+    mixed.extend_from_slice(private);
+    mixed.extend_from_slice(&bytes);
+    fs::write(&path, &mixed)?;
+    let changed = tags::edit(
+        &path,
+        &tags::Fields::from([("title".into(), "新".into())]),
+        None,
+    )?;
+    assert_eq!(changed.fields["artist"], "solo");
+    let edited = fs::read(&path)?;
+    assert!(edited.ends_with(&bytes));
+    assert!(edited.windows(private.len()).any(|block| block == private));
+    let mut duplicate = mixed[..28].to_vec();
+    duplicate.extend_from_slice(&mixed);
+    fs::write(&path, &duplicate)?;
+    assert!(audio::fingerprint(&path, lofty::file::FileType::Mpeg).is_err());
+    Ok(())
+}
+
+#[test]
+fn damaged_cover_and_unrepresentable_input() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("damaged.wav");
+    let broken = b"\x89PNG\r\n\x1a\nnot-a-png";
+    write_synthetic_wav(&path, "one", "two", Some(broken))?;
+    assert_eq!(
+        tags::read(&path, false)?.cover_state,
+        tags::CoverState::Unreadable
+    );
+    assert_eq!(
+        tags::read_summary(&path)?.0.cover_state,
+        tags::CoverState::Unreadable
+    );
+    for (name, value) in [
+        ("track", "2/4"),
+        ("artist", "one\n\ntwo"),
+        ("title", "a\0b"),
+        ("unknown", "x"),
+    ] {
+        let patch = tags::Fields::from([(name.into(), value.into())]);
+        assert!(tags::edit(&path, &patch, None).is_err());
+    }
+    let replacement = tags::artwork(&make_cover_png(7)?)?;
+    assert_eq!(
+        tags::edit(&path, &tags::Fields::new(), Some(&replacement))?.cover,
+        replacement
+    );
     Ok(())
 }
