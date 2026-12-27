@@ -17,6 +17,9 @@ pub trait Provider: Send + Sync + 'static {
     fn lyrics(&self, c: &Candidate) -> Response<String>;
     fn render(&self, raw: &str, options: &Options) -> Response<String>;
     fn cover(&self, c: &Candidate) -> Response<String>;
+    fn rate_group<'a>(&self, source: &'a str) -> &'a str {
+        source
+    }
     fn interval(&self, source: &str) -> Duration;
     // The adapter can supply the shared recording matcher when available.
     fn conflicts(&self, song: &Song, c: &Candidate) -> Vec<String> {
@@ -90,8 +93,8 @@ impl<P: Provider> Matcher<P> {
         for source in &o.sources {
             let found = r.fetch(
                 c,
-                source,
-                format!("search:{query}"),
+                self.0.rate_group(source),
+                format!("search:{source}:{query}"),
                 self.0.interval(source),
                 || self.0.search(source, &query),
             );
@@ -140,8 +143,8 @@ impl<P: Provider> Matcher<P> {
                         Some(id) => r
                             .fetch(
                                 c,
-                                source,
-                                format!("lyrics:{id}"),
+                                self.0.rate_group(source),
+                                format!("lyrics:{source}:{id}"),
                                 self.0.interval(source),
                                 || self.0.lyrics(best),
                             )
@@ -150,7 +153,7 @@ impl<P: Provider> Matcher<P> {
                     },
                     "cover" if !best.image.is_empty() => r.fetch(
                         c,
-                        source,
+                        self.0.rate_group(source),
                         format!("cover:{}", best.image),
                         self.0.interval(source),
                         || self.0.cover(best),

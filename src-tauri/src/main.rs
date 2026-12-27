@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod backups;
+mod batch;
 mod catalogs;
 mod library;
 mod lyrics;
@@ -254,12 +255,25 @@ fn open_release(tag: Option<String>, download: bool) -> Result<(), String> {
     updates::open(tag.as_deref(), download).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn batch_request(
+    state: tauri::State<'_, Shared>,
+    service: tauri::State<'_, batch::Service>,
+    request: batch::Request,
+) -> Result<batch::Reply, String> {
+    let library = state.inner().clone();
+    let service = service.inner().clone();
+    work(move || service.handle(library, request)).await
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(
             Library::new().expect("曲库初始化失败"),
         )))
+        .manage(batch::Service::default())
         .invoke_handler(tauri::generate_handler![
+            batch_request,
             check_update,
             open_release,
             scan,

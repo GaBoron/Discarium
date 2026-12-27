@@ -20,20 +20,33 @@ impl Store {
             .open(home.join("batch.lock"))?;
         owner.try_lock()?;
         let mut db = Connection::open(home.join("batch-v1.sqlite"))?;
-        db.execute_batch("PRAGMA foreign_keys=ON;
- PRAGMA journal_mode=WAL;
- PRAGMA synchronous=FULL;
- CREATE TABLE IF NOT EXISTS jobs(
- id INTEGER PRIMARY KEY AUTOINCREMENT, used INTEGER NOT NULL DEFAULT 0, fingerprint BLOB UNIQUE, options TEXT NOT NULL,state TEXT NOT NULL);
- CREATE TABLE IF NOT EXISTS items(
- job INTEGER REFERENCES jobs ON DELETE CASCADE, id INTEGER, song TEXT NOT NULL,
- state TEXT NOT NULL DEFAULT 'pending', generation INTEGER NOT NULL DEFAULT 0,
- result TEXT, elapsed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(job,id));
- CREATE TRIGGER IF NOT EXISTS account AFTER UPDATE OF result ON items BEGIN
- UPDATE jobs SET used=used+coalesce(length(CAST(new.result AS BLOB)),0)
- -coalesce(length(CAST(old.result AS BLOB)),0) WHERE id=new.job;
- END;
- CREATE INDEX IF NOT EXISTS queue ON items(job,state,id);")?;
+        db.execute_batch(
+            "PRAGMA foreign_keys=ON;
+             PRAGMA journal_mode=WAL;
+             PRAGMA synchronous=FULL;
+             CREATE TABLE IF NOT EXISTS jobs(
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 used INTEGER NOT NULL DEFAULT 0,
+                 fingerprint BLOB UNIQUE,
+                 options TEXT NOT NULL,
+                 state TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS items(
+                 job INTEGER REFERENCES jobs ON DELETE CASCADE,
+                 id INTEGER,
+                 song TEXT NOT NULL,
+                 state TEXT NOT NULL DEFAULT 'pending',
+                 generation INTEGER NOT NULL DEFAULT 0,
+                 result TEXT,
+                 elapsed INTEGER NOT NULL DEFAULT 0,
+                 PRIMARY KEY(job,id)
+             );
+             CREATE TRIGGER IF NOT EXISTS account AFTER UPDATE OF result ON items BEGIN
+                 UPDATE jobs SET used=used+coalesce(length(CAST(new.result AS BLOB)),0)
+                    -coalesce(length(CAST(old.result AS BLOB)),0) WHERE id=new.job;
+             END;
+             CREATE INDEX IF NOT EXISTS queue ON items(job,state,id);",
+        )?;
         let tx = db.transaction()?;
         tx.execute("UPDATE jobs SET state='paused' WHERE state='running'", [])?;
         tx.execute(
@@ -49,10 +62,7 @@ impl Store {
             !options.fields.is_empty() && !options.sources.is_empty(),
             "未选择字段或来源"
         );
-        songs.retain(|s| {
-            (options.missing_any.is_empty() || options.missing_any.iter().any(|k| s.missing(k)))
-                && options.fields.iter().any(|k| s.wants(&options, k))
-        });
+        songs.retain(|s| s.eligible(&options));
         songs.sort_by(|a, b| a.path.cmp(&b.path));
         songs.dedup_by(|a, b| a.path == b.path);
         ensure!(
@@ -146,7 +156,7 @@ impl Store {
         let row = tx
             .query_row(
                 "SELECT j.id,i.id,i.generation+1,i.song,j.options FROM jobs j CROSS JOIN items i
- WHERE j.state='running' AND i.job=j.id AND i.state='pending' ORDER BY j.id,i.id LIMIT 1",
+                 WHERE j.state='running' AND i.job=j.id AND i.state='pending' ORDER BY j.id,i.id LIMIT 1",
                 [],
                 |r| {
                     Ok((
@@ -233,6 +243,11 @@ impl Store {
             .query_map([], |r| r.get(0))?
             .map(|id| self.job(id?))
             .collect()
+    }
+
+    pub fn expire(&mut self, job: i64, item: i64) -> Result<()> {
+        self.db.execute("UPDATE items SET state='expired',result=NULL WHERE job=? AND id=? AND state IN ('review','ambiguous')",params![job,item])?;
+        Ok(())
     }
 
     pub fn page(&self, job: i64, after: i64, limit: i64) -> Result<Vec<Item>> {

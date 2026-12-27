@@ -31,6 +31,10 @@ impl Song {
     pub fn missing(&self, key: &str) -> bool {
         !self.occupied.contains(key) && self.fields.get(key).is_none_or(|s| s.trim().is_empty())
     }
+    pub fn eligible(&self, o: &Options) -> bool {
+        (o.missing_any.is_empty() || o.missing_any.iter().any(|k| self.missing(k)))
+            && o.fields.iter().any(|k| self.wants(o, k))
+    }
     pub fn wants(&self, o: &Options, key: &str) -> bool {
         o.fields.contains(key) && (o.replace_existing || self.missing(key))
     }
