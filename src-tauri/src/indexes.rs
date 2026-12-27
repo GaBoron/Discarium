@@ -415,6 +415,8 @@ fn strings(value: &Value) -> Vec<String> {
 }
 
 pub fn entry(row: &Value, amll: bool) -> Option<Entry> {
+    let mut external_ids = std::collections::BTreeMap::new();
+    let mut id_terms = Vec::new();
     let (titles, artists, albums, path, checksum) = if amll {
         let values = |key: &str| {
             row["metadata"]
@@ -423,6 +425,18 @@ pub fn entry(row: &Value, amll: bool) -> Option<Entry> {
                 .find(|v| v[0] == key)
                 .map(|v| strings(&v[1]))
         };
+        if let Some(meta) = row["metadata"].as_array() {
+            for pair in meta {
+                let Some(key) = pair[0].as_str() else { continue };
+                let lower = key.to_ascii_lowercase();
+                if lower == "isrc" || lower.ends_with("id") {
+                    for val in strings(&pair[1]) {
+                        external_ids.entry(key.to_owned()).or_insert_with(|| val.clone());
+                        id_terms.push(val);
+                    }
+                }
+            }
+        }
         let path = match row["rawLyricFile"].as_str() {
             Some(name) => format!("raw-lyrics/{name}"),
             None => format!("am-lyrics/{}.ttml", row["id"].as_str()?),
@@ -438,6 +452,25 @@ pub fn entry(row: &Value, amll: bool) -> Option<Entry> {
         let mut albums = strings(&row["albums"]);
         if let Some(album) = row["album"].as_str() {
             albums.insert(0, album.to_owned());
+        }
+        if let Some(sids) = row["sourceIds"].as_object() {
+            for (k, v) in sids {
+                if let Some(arr) = v.as_array() {
+                    for item in arr {
+                        let s = text(item);
+                        if !s.is_empty() {
+                            external_ids.entry(k.clone()).or_insert_with(|| s.clone());
+                            id_terms.push(s);
+                        }
+                    }
+                } else {
+                    let s = text(v);
+                    if !s.is_empty() {
+                        external_ids.entry(k.clone()).or_insert_with(|| s.clone());
+                        id_terms.push(s);
+                    }
+                }
+            }
         }
         (
             vec![text(&row["title"])],
@@ -458,7 +491,14 @@ pub fn entry(row: &Value, amll: bool) -> Option<Entry> {
         0,
     );
     track.id = Some(path.clone());
-    let keywords = [titles, artists, albums].concat().join(" ").to_lowercase();
+    track.external_ids = external_ids;
+    if let Some(ref sha) = checksum {
+        track.context.insert("sha256".into(), sha.clone());
+    }
+    let keywords = [titles, artists, albums, id_terms]
+        .concat()
+        .join(" ")
+        .to_lowercase();
     Some(Entry {
         track,
         keywords,

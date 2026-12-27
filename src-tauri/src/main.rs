@@ -159,8 +159,12 @@ async fn search(query: String, source: String) -> Result<Vec<online::Candidate>,
     work(move || online::search(&query, &source)).await
 }
 #[tauri::command]
-async fn fetch_lyrics(id: String, source: String) -> Result<String, String> {
-    work(move || catalogs::lyrics(&id, &source)).await
+async fn fetch_lyrics(
+    id: String,
+    source: String,
+    context: Option<std::collections::BTreeMap<String, String>>,
+) -> Result<String, String> {
+    work(move || catalogs::lyrics_with_context(&id, &source, context.as_ref())).await
 }
 #[tauri::command]
 async fn fetch_cover(url: String) -> Result<String, String> {
