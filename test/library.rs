@@ -1222,11 +1222,13 @@ fn aligned_providers_and_enrichment_regression() -> anyhow::Result<()> {
 
     // Metadata detail parsers (multi-value preservation)
     let mb = parse_musicbrainz_detail(
-        &json!({"genres":[{"name":"Pop"},{"name":"Rock"}]}),
-        Some(&json!({"relations":[{"type":"writer","artist":{"name":"W1"}}]})),
+        &json!({"genres":[{"name":"Pop"},{"name":"Rock"}], "relations":[
+            {"work":{"relations":[{"type":"writer","artist":{"name":"W1"}}]}},
+            {"work":{"relations":[{"type":"composer","artist":{"name":"W2"}}]}}
+        ]}),
     );
     assert_eq!(mb.fields["genre"], "Pop\nRock");
-    assert_eq!(mb.fields["composer"], "W1");
+    assert_eq!(mb.fields["composer"], "W1\nW2");
     assert_eq!(mb.fields["lyricist"], "W1");
 
     let ncm_alb = parse_netease_album_detail(
@@ -1257,7 +1259,6 @@ fn aligned_providers_and_enrichment_regression() -> anyhow::Result<()> {
     };
     let soda_det = parse_soda_detail(
         &json!({"seo_track":{"track":{"tags":[{"category":{"name":"copyright"},"first":{"name":"Demo Corp"}}]}}}),
-        &base,
     );
     assert_eq!(soda_det.fields["copyright"], "Demo Corp");
 
@@ -1296,4 +1297,100 @@ fn aligned_providers_and_enrichment_regression() -> anyhow::Result<()> {
     assert!(online::allowed_cover_redirect(&ia));
     assert!(!online::allowed_cover_redirect(&evil));
     Ok(())
+}
+
+#[test]
+fn musicbrainz_release_and_partial_cache() -> anyhow::Result<()> {
+    use enrichment::{DetailPatch, EnrichmentCache, detail_key, release_fields};
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+    let mut release = json!({
+        "id":"edition", "date":"2020-03",
+        "artist-credit":[{"name":"A"},{"artist":{"name":"B"}}],
+        "media":[
+            {"position":1,"tracks":[{"position":1,"recording":{"id":"other"}}]},
+            {"position":2,"tracks":[{"position":7,"recording":{"id":"chosen"}}]}
+        ]
+    });
+    let fields = release_fields(&release, "edition", "chosen")?;
+    assert_eq!(fields["albumArtist"], "A\nB");
+    assert_eq!(fields["date"], "2020-03");
+    assert_eq!(fields["disc"], "2");
+    assert_eq!(fields["track"], "7");
+    assert!(release_fields(&release, "different", "chosen").is_err());
+    assert!(release_fields(&release, "edition", "missing").is_err());
+    release["media"][0]["tracks"][0]["recording"]["id"] = json!("chosen");
+    assert!(!release_fields(&release, "edition", "chosen")?.contains_key("track"));
+
+    let mut candidate = online::Candidate::default();
+    let key = detail_key("MusicBrainz", "chosen", &candidate);
+    candidate
+        .context
+        .insert("releaseId".into(), "edition".into());
+    let edition = detail_key("MusicBrainz", "chosen", &candidate);
+    assert_ne!(key, edition);
+    let cache = EnrichmentCache::new(Duration::from_secs(60), Duration::from_secs(5), 4);
+    let start = Instant::now();
+    let partial = cache.enrich_with(
+        &edition,
+        &candidate,
+        || start,
+        || {
+            Ok(DetailPatch {
+                fields,
+                partial: true,
+                ..Default::default()
+            })
+        },
+    );
+    assert!(partial.notice.is_some());
+    assert_eq!(partial.candidate.fields["track"], "7");
+    let hit = cache.enrich_with(
+        &edition,
+        &candidate,
+        || start,
+        || panic!("should reuse patch"),
+    );
+    assert!(hit.notice.is_some());
+    let retry = cache.enrich_with(
+        &edition,
+        &candidate,
+        || start + Duration::from_secs(6),
+        || Ok(DetailPatch::default()),
+    );
+    assert!(retry.notice.is_none());
+    Ok(())
+}
+
+#[test]
+fn concurrent_details_share_only_the_patch() {
+    use enrichment::{DetailPatch, EnrichmentCache};
+    use std::sync::{
+        Barrier,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::time::{Duration, Instant};
+    let cache = EnrichmentCache::new(Duration::from_secs(60), Duration::from_secs(5), 4);
+    let calls = AtomicUsize::new(0);
+    let start = Barrier::new(4);
+    std::thread::scope(|scope| {
+        for i in 0..4 {
+            let (cache, calls, start) = (&cache, &calls, &start);
+            scope.spawn(move || {
+                let mut base = online::Candidate::default();
+                base.fields.insert("title".into(), i.to_string());
+                start.wait();
+                let out = cache.enrich_with("same", &base, Instant::now, || {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(25));
+                    let mut patch = DetailPatch::default();
+                    patch.fields.insert("genre".into(), "Example".into());
+                    Ok(patch)
+                });
+                assert_eq!(out.candidate.fields["title"], i.to_string());
+                assert_eq!(out.candidate.fields["genre"], "Example");
+            });
+        }
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }

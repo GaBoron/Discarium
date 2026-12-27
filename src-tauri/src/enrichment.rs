@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, VecDeque},
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock, Weak},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -29,11 +29,15 @@ pub struct EnrichedCandidate {
 pub struct DetailPatch {
     pub fields: BTreeMap<String, String>,
     pub image: Option<String>,
+    pub partial: bool,
 }
 
 impl DetailPatch {
-    fn is_empty(&self) -> bool {
-        self.fields.is_empty() && self.image.as_ref().is_none_or(|s| s.is_empty())
+    fn result(&self, base: &Candidate) -> EnrichedCandidate {
+        EnrichedCandidate {
+            candidate: self.apply_to(base),
+            notice: self.partial.then(|| NOTICE_FAILED.into()),
+        }
     }
 
     fn apply_to(&self, base: &Candidate) -> Candidate {
@@ -54,6 +58,7 @@ impl DetailPatch {
 
 pub struct EnrichmentCache {
     state: Mutex<CacheState>,
+    active: Mutex<BTreeMap<String, Weak<Mutex<()>>>>,
     ttl: Duration,
     cooldown: Duration,
     cap: usize,
@@ -71,7 +76,8 @@ impl EnrichmentCache {
             state: Mutex::new(CacheState::default()),
             ttl,
             cooldown,
-            cap,
+            cap: cap.max(1),
+            active: Mutex::default(),
         }
     }
 
@@ -86,6 +92,19 @@ impl EnrichmentCache {
         N: Fn() -> Instant,
         L: FnOnce() -> Result<DetailPatch>,
     {
+        // Serialize requests for one edition only. Recheck the TTL after waiting
+        // so concurrent callers share both successful patches and failure cooldowns.
+        let gate = {
+            let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+            active.retain(|_, weak| weak.strong_count() > 0);
+            let slot = active.entry(key.to_owned()).or_default();
+            slot.upgrade().unwrap_or_else(|| {
+                let gate = Arc::new(Mutex::new(()));
+                *slot = Arc::downgrade(&gate);
+                gate
+            })
+        };
+        let _guard = gate.lock().unwrap_or_else(|e| e.into_inner());
         let current = now();
         {
             if let Ok(mut st) = self.state.lock() {
@@ -94,10 +113,7 @@ impl EnrichmentCache {
                         let item = st.entries.remove(pos).unwrap();
                         let patch = item.2.clone();
                         st.entries.push_back(item);
-                        return EnrichedCandidate {
-                            candidate: patch.apply_to(base),
-                            notice: None,
-                        };
+                        return patch.result(base);
                     }
                     st.entries.remove(pos);
                 }
@@ -126,13 +142,15 @@ impl EnrichmentCache {
                     while st.entries.len() >= self.cap {
                         st.entries.pop_front();
                     }
+                    let ttl = if patch.partial {
+                        self.cooldown
+                    } else {
+                        self.ttl
+                    };
                     st.entries
-                        .push_back((key.to_owned(), finished + self.ttl, patch.clone()));
+                        .push_back((key.to_owned(), finished + ttl, patch.clone()));
                 }
-                EnrichedCandidate {
-                    candidate: patch.apply_to(base),
-                    notice: None,
-                }
+                patch.result(base)
             }
             Err(_) => {
                 let finished = now();
@@ -196,7 +214,7 @@ pub fn split_people(raw: &str) -> String {
 
 // --- Pure parsers for each source's detail response ---
 
-pub fn parse_musicbrainz_detail(recording: &Value, work: Option<&Value>) -> DetailPatch {
+pub fn parse_musicbrainz_detail(recording: &Value) -> DetailPatch {
     let mut patch = DetailPatch::default();
     let genres = join_unique(
         recording["genres"]
@@ -208,30 +226,33 @@ pub fn parse_musicbrainz_detail(recording: &Value, work: Option<&Value>) -> Deta
     if !genres.is_empty() {
         patch.fields.insert("genre".into(), genres);
     }
-    if let Some(work_val) = work {
-        let mut composers = Vec::new();
-        let mut lyricists = Vec::new();
-        for rel in work_val["relations"].as_array().into_iter().flatten() {
-            let kind = text(&rel["type"]).to_ascii_lowercase();
-            let artist = text(&rel["artist"]["name"]);
-            if artist.is_empty() {
-                continue;
-            }
-            if matches!(kind.as_str(), "composer" | "writer") {
-                composers.push(artist.clone());
-            }
-            if matches!(kind.as_str(), "lyricist" | "writer") {
-                lyricists.push(artist);
-            }
+    let works = recording["relations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|relation| relation.get("work"));
+    let mut composers = Vec::new();
+    let mut lyricists = Vec::new();
+    for rel in works.flat_map(|work| work["relations"].as_array().into_iter().flatten()) {
+        let kind = text(&rel["type"]).to_ascii_lowercase();
+        let artist = text(&rel["artist"]["name"]);
+        if artist.is_empty() {
+            continue;
         }
-        let c = join_unique(composers);
-        if !c.is_empty() {
-            patch.fields.insert("composer".into(), c);
+        if matches!(kind.as_str(), "composer" | "writer") {
+            composers.push(artist.clone());
         }
-        let l = join_unique(lyricists);
-        if !l.is_empty() {
-            patch.fields.insert("lyricist".into(), l);
+        if matches!(kind.as_str(), "lyricist" | "writer") {
+            lyricists.push(artist);
         }
+    }
+    let c = join_unique(composers);
+    if !c.is_empty() {
+        patch.fields.insert("composer".into(), c);
+    }
+    let l = join_unique(lyricists);
+    if !l.is_empty() {
+        patch.fields.insert("lyricist".into(), l);
     }
     patch
 }
@@ -268,7 +289,10 @@ pub fn parse_netease_album_detail(root: &Value, expected_album_id: &str) -> Resu
 
 pub fn parse_qq_detail(root: &Value) -> Result<DetailPatch> {
     let ok_code = |v: &Value| v == 0 || v == "0";
-    ensure!(ok_code(&root["code"]) && ok_code(&root["song"]["code"]), "QQ 详情不可用");
+    ensure!(
+        ok_code(&root["code"]) && ok_code(&root["song"]["code"]),
+        "QQ 详情不可用"
+    );
     let mut patch = DetailPatch::default();
     let info = &root["song"]["data"]["info"];
     let genre = join_unique(
@@ -368,13 +392,13 @@ pub fn parse_kugou_detail(
     patch
 }
 
-pub fn parse_soda_detail(root: &Value, base: &Candidate) -> DetailPatch {
+pub fn parse_soda_detail(root: &Value) -> DetailPatch {
     let track = if root["seo_track"]["track"].is_object() {
         &root["seo_track"]["track"]
     } else {
         &root["track"]
     };
-    let mut temp = base.clone();
+    let mut temp = Candidate::default();
     crate::catalogs::providers::apply_soda_track_fields(track, &mut temp);
     let mut patch = DetailPatch::default();
     for (k, v) in temp.fields {
@@ -418,11 +442,80 @@ fn kugou_gateway_post(http: &Client, path: &str, tid: &str, body: &str) -> Resul
         .header("dfid", "-")
         .header("mid", &mid)
         .header("clienttime", &now)
-        .header("User-Agent", "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi")
+        .header(
+            "User-Agent",
+            "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi",
+        )
         .header("Content-Type", "application/json; charset=utf-8")
         .query(&pairs)
         .body(body.to_owned()))?;
     Ok(serde_json::from_str(&raw)?)
+}
+
+pub fn release_fields(
+    release: &Value,
+    release_id: &str,
+    recording_id: &str,
+) -> Result<BTreeMap<String, String>> {
+    ensure!(text(&release["id"]) == release_id, "发行编号不匹配");
+    let mut tracks = release["media"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|disc| {
+            disc["tracks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(move |track| (disc, track))
+        })
+        .filter(|(_, track)| track["recording"]["id"].as_str() == Some(recording_id));
+    let (disc, track) = tracks.next().context("发行中未找到所选录音")?;
+    let mut fields = BTreeMap::new();
+    let artists = join_unique(
+        release["artist-credit"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|credit| {
+                let name = text(&credit["name"]);
+                if name.trim().is_empty() {
+                    text(&credit["artist"]["name"])
+                } else {
+                    name
+                }
+            }),
+    );
+    for (key, value) in [("albumArtist", artists), ("date", text(&release["date"]))] {
+        if !value.trim().is_empty() {
+            fields.insert(key.into(), value);
+        }
+    }
+    // Bonus discs can repeat the same recording. Never guess which occurrence was selected.
+    if tracks.next().is_none() {
+        for (key, number) in [("track", &track["position"]), ("disc", &disc["position"])] {
+            let value = clean_number(&text(number));
+            if !value.is_empty() {
+                fields.insert(key.into(), value);
+            }
+        }
+    }
+    Ok(fields)
+}
+
+fn mb_lookup(http: &Client, entity: &str, id: &str, include: &str) -> Result<Value> {
+    ensure!(
+        uuid::Uuid::try_parse(id)?.hyphenated().to_string() == id,
+        "无效的 MusicBrainz 编号"
+    );
+    let raw = musicbrainz_limiter().get_with_backoff(4, Duration::from_millis(5_200), || {
+        http.get(format!("https://musicbrainz.org/ws/2/{entity}/{id}"))
+            .header("Accept", "application/json")
+            .query(&[("fmt", "json"), ("inc", include)])
+    })?;
+    let data: Value = serde_json::from_str(&raw)?;
+    ensure!(text(&data["id"]) == id, "MusicBrainz 编号不匹配");
+    Ok(data)
 }
 
 fn load_detail(candidate: &Candidate, source: &str) -> Result<DetailPatch> {
@@ -434,45 +527,28 @@ fn load_detail(candidate: &Candidate, source: &str) -> Result<DetailPatch> {
                 .as_deref()
                 .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-'))
                 .context("缺少 MusicBrainz 录音编号")?;
-            let rec_raw =
-                musicbrainz_limiter().get_with_backoff(4, Duration::from_millis(5_200), || {
-                    http.get(format!("https://musicbrainz.org/ws/2/recording/{mbid}"))
-                        .header("Accept", "application/json")
-                        .query(&[("fmt", "json"), ("inc", "work-rels+genres")])
-                })?;
-            let recording: Value = serde_json::from_str(&rec_raw)?;
-            ensure!(text(&recording["id"]) == mbid, "MusicBrainz 录音编号不匹配");
-            let work_id = recording["relations"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find_map(|rel| {
-                    let wid = text(&rel["work"]["id"]);
-                    if !wid.is_empty()
-                        && wid.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
-                    {
-                        Some(wid)
-                    } else {
-                        None
-                    }
-                });
-            let work = if let Some(wid) = work_id {
-                let work_raw =
-                    musicbrainz_limiter().get_with_backoff(4, Duration::from_millis(5_200), || {
-                        http.get(format!("https://musicbrainz.org/ws/2/work/{wid}"))
-                            .header("Accept", "application/json")
-                            .query(&[("fmt", "json"), ("inc", "artist-rels")])
-                    })?;
-                let parsed: Value = serde_json::from_str(&work_raw)?;
-                if text(&parsed["id"]) == wid {
-                    Some(parsed)
-                } else {
-                    None
-                }
-            } else {
-                None
+            let recording = mb_lookup(
+                &http,
+                "recording",
+                mbid,
+                "work-rels work-level-rels artist-rels genres",
+            );
+            let mut patch = match recording {
+                Ok(data) => parse_musicbrainz_detail(&data),
+                Err(_) => DetailPatch {
+                    partial: true,
+                    ..Default::default()
+                },
             };
-            Ok(parse_musicbrainz_detail(&recording, work.as_ref()))
+            if let Some(release_id) = candidate.context.get("releaseId") {
+                match mb_lookup(&http, "release", release_id, "recordings artist-credits")
+                    .and_then(|data| release_fields(&data, release_id, mbid))
+                {
+                    Ok(fields) => patch.fields.extend(fields),
+                    Err(_) => patch.partial = true,
+                }
+            }
+            Ok(patch)
         }
         "网易云音乐" => {
             let Some(album_id) = candidate
@@ -566,7 +642,7 @@ fn load_detail(candidate: &Candidate, source: &str) -> Result<DetailPatch> {
                 .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric()))
                 .context("缺少汽水曲目编号")?;
             let data = crate::catalogs::providers::soda(&http, "seo_track", id)?;
-            Ok(parse_soda_detail(&data, candidate))
+            Ok(parse_soda_detail(&data))
         }
         _ => Ok(DetailPatch::default()),
     }
@@ -588,13 +664,12 @@ pub fn enrich(candidate: &Candidate, source: &str) -> EnrichedCandidate {
             notice: None,
         };
     };
-    let key = format!("{source}:{id}");
-    let out = shared_cache().enrich_with(&key, candidate, Instant::now, || {
-        let patch = load_detail(candidate, source)?;
-        if patch.is_empty() {
-            return Ok(patch);
-        }
-        Ok(patch)
-    });
-    out
+    let key = detail_key(source, id, candidate);
+    shared_cache().enrich_with(&key, candidate, Instant::now, || {
+        load_detail(candidate, source)
+    })
+}
+
+pub fn detail_key(source: &str, id: &str, candidate: &Candidate) -> String {
+    json!([source, id, candidate.context]).to_string()
 }

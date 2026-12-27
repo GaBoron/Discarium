@@ -45,7 +45,7 @@ Discarium 将曲库管理、音频标签编辑、在线信息匹配、歌词格�
 | 类型 | 支持来源 | 说明 |
 | --- | --- | --- |
 | 歌词与基础元数据 | AMLL、QQ 音乐、酷狗音乐、网易云音乐、LRCLIB、LunaBeat、Unison、汽水音乐、酷我音乐、Apple Music / lrc.red、PetitLyrics | 支持各平台公开可用的逐字（TTML/YRC/QRC/KRC/LRCX/WSY/lyricsfile）、翻译、音译、纯音乐识别及安全降级后备 |
-| 额外元数据来源 | MusicBrainz、Apple Music（香港区、美国区、日本区） | MusicBrainz 支持录音/作品关系补全与 Cover Art Archive 受控封面获取 |
+| 额外元数据来源 | MusicBrainz、Apple Music（香港区、美国区、日本区） | MusicBrainz 支持录音、作品和发行信息补全与 Cover Art Archive 受控封面获取 |
 | 待授权来源 | LrcShare | 需要独立服务许可与私有凭据配置，当前未接入 |
 
 在线查询需连接相应平台。不同来源提供的信息种类不完全一致，实际可用内容取决于匹配结果。网易云音乐、QQ 音乐、酷狗音乐与汽水音乐支持原文与翻译/音译的无损合并保留。
