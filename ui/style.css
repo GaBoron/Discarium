@@ -653,6 +653,12 @@ dialog::backdrop {
   flex: none;
   z-index: 6;
 }
+.picker:has(> button[aria-expanded="true"]) {
+  z-index: 7;
+}
+.picker:has(> button[aria-expanded="false"]) .menu {
+  pointer-events: none;
+}
 .picker > button {
   font-size: 13px;
   justify-content: space-between;
