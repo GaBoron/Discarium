@@ -531,187 +531,31 @@ type ParsedLine = {
   roman: boolean;
 };
 
-export function evaluateLyricsQuality(
-  raw: string,
+export type ParsedLyricDocument = {
+  format: string;
+  lines: {
+    words: { text: string; start: number | null; end: number | null }[];
+    translation: string;
+    roman: string;
+    duet: boolean;
+    bg: boolean;
+  }[];
+};
+
+function readXmlAttr(attrs: string, localName: string): string | null {
+  const re = new RegExp(
+    `(?:^|\\s)(?:[A-Za-z_][\\w.-]*:)?${localName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`,
+    "i",
+  );
+  const m = attrs.match(re);
+  return m ? (m[1] ?? m[2] ?? "") : null;
+}
+
+function computeQualityProfile(
+  lines: ParsedLine[],
+  format: string,
   trackDurationMs?: number,
 ): LyricsQualityProfile {
-  const trimmed = (raw || "").replace(/^\uFEFF/, "").trim();
-  const lines: ParsedLine[] = [];
-  let format = "TXT";
-
-  if (trimmed.startsWith("<?xml") || trimmed.startsWith("<tt")) {
-    format = "TTML";
-    const pRegex = /<p\b([^>]*)>([\s\S]*?)<\/p>/gi;
-    let m: RegExpExecArray | null;
-    while ((m = pRegex.exec(trimmed))) {
-      const attrs = m[1];
-      const body = m[2];
-      const beginMatch = attrs.match(/\bbegin="([^"]+)"/i);
-      const endMatch = attrs.match(/\bend="([^"]+)"/i);
-      const agentMatch = attrs.match(/\bagent="([^"]+)"/i);
-      const roleMatch = attrs.match(/\brole="([^"]+)"/i);
-      const pRole = (roleMatch?.[1] || "").toLowerCase();
-      if (pRole === "x-credit") continue;
-      const bg =
-        pRole === "x-bg" ||
-        pRole === "background" ||
-        /role="(?:x-bg|background)"/i.test(body);
-      const duet = (agentMatch?.[1] || "") === "v2";
-      const hasTr = /role="(?:x-translation|translation)"/i.test(body);
-      const hasRm =
-        /role="(?:x-roman|romanization|transliteration|x-rt)"/i.test(body);
-
-      const strippedBody = body.replace(
-        /<span\b[^>]*role="(?:x-translation|translation|x-roman|romanization|transliteration|x-rt[^"]*)"[^>]*>[\s\S]*?<\/span>/gi,
-        "",
-      );
-
-      const words: { startMs: number; endMs: number; text: string }[] = [];
-      const spanRegex = /<span\b([^>]*)>([^<]*)<\/span>/gi;
-      let sm: RegExpExecArray | null;
-      while ((sm = spanRegex.exec(strippedBody))) {
-        const sAttrs = sm[1];
-        const sText = sm[2];
-        const sb = sAttrs.match(/\bbegin="([^"]+)"/i);
-        const se = sAttrs.match(/\bend="([^"]+)"/i);
-        if (sb && se && sText) {
-          const st = parseTimeMs(sb[1]);
-          const en = parseTimeMs(se[1]);
-          if (st !== null && en !== null) {
-            words.push({ startMs: st, endMs: en, text: sText });
-          }
-        }
-      }
-      const plain = strippedBody.replace(/<[^>]+>/g, "").trim();
-      if (!plain && !words.length) continue;
-      lines.push({
-        startMs: beginMatch
-          ? parseTimeMs(beginMatch[1])
-          : (words[0]?.startMs ?? null),
-        endMs: endMatch
-          ? parseTimeMs(endMatch[1])
-          : (words[words.length - 1]?.endMs ?? null),
-        text: plain || words.map((w) => w.text).join(""),
-        words,
-        bg,
-        duet,
-        translation: hasTr,
-        roman: hasRm,
-      });
-    }
-    // Check linked translations/transliterations in Apple/lrc.red TTML
-    const hasLinkedTr =
-      /<translations\b/i.test(trimmed) && /<translation\b/i.test(trimmed);
-    const hasLinkedRm =
-      /<transliterations\b/i.test(trimmed) &&
-      /<transliteration\b/i.test(trimmed);
-    if (hasLinkedTr || hasLinkedRm) {
-      for (const l of lines) {
-        if (hasLinkedTr) l.translation = true;
-        if (hasLinkedRm) l.roman = true;
-      }
-    }
-  } else {
-    const rawLines = trimmed
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean);
-    const rangeRe = /^\[(\d+),(\d+)\](.*)$/;
-    const lrcRe = /^\[(\d{1,4}:[0-5]\d(?:[.:]\d{1,3})?)\](.*)$/;
-    const elrcWordRe = /<(\d{1,4}:[0-5]\d(?:[.:]\d{1,3})?)>([^<]*)/g;
-    const yrcWordRe = /\((\d+),(\d+),\d+\)([^(]*)/g;
-    const qrcWordRe = /([^(]+)\((\d+),(\d+)\)/g;
-
-    for (const row of rawLines) {
-      if (/^\[[A-Za-z][\w-]*:.*\]$/.test(row)) continue;
-      const rm = row.match(rangeRe);
-      if (rm) {
-        const startMs = Number(rm[1]);
-        const dur = Number(rm[2]);
-        const body = rm[3];
-        const words: { startMs: number; endMs: number; text: string }[] = [];
-        if (body.startsWith("(")) {
-          format = "YRC";
-          let wm: RegExpExecArray | null;
-          while ((wm = yrcWordRe.exec(body))) {
-            const ws = Number(wm[1]);
-            const wd = Number(wm[2]);
-            words.push({ startMs: ws, endMs: ws + wd, text: wm[3] });
-          }
-        } else {
-          format = "QRC";
-          let wm: RegExpExecArray | null;
-          while ((wm = qrcWordRe.exec(body))) {
-            const ws = Number(wm[2]);
-            const wd = Number(wm[3]);
-            words.push({ startMs: ws, endMs: ws + wd, text: wm[1] });
-          }
-        }
-        lines.push({
-          startMs,
-          endMs: startMs + dur,
-          text: words.length ? words.map((w) => w.text).join("") : body,
-          words,
-          bg: false,
-          duet: false,
-          translation: false,
-          roman: false,
-        });
-        continue;
-      }
-      const lm = row.match(lrcRe);
-      if (lm) {
-        const startMs = parseTimeMs(lm[1]);
-        const body = lm[2];
-        const words: { startMs: number; endMs: number; text: string }[] = [];
-        if (body.includes("<")) {
-          const matches = [...body.matchAll(elrcWordRe)];
-          for (let i = 0; i < matches.length; i++) {
-            const ws = parseTimeMs(matches[i][1]);
-            const nextWs = matches[i + 1]
-              ? parseTimeMs(matches[i + 1][1])
-              : null;
-            if (ws !== null && matches[i][2]) {
-              words.push({
-                startMs: ws,
-                endMs: nextWs ?? ws + 300,
-                text: matches[i][2],
-              });
-            }
-          }
-          if (words.length >= 2) format = "Enhanced LRC";
-        }
-        if (format === "TXT") format = "LRC";
-        const plain = words.length
-          ? words.map((w) => w.text).join("")
-          : body.trim();
-        if (plain) {
-          lines.push({
-            startMs,
-            endMs: words.length ? words[words.length - 1].endMs : null,
-            text: plain,
-            words,
-            bg: false,
-            duet: false,
-            translation: false,
-            roman: false,
-          });
-        }
-      } else {
-        lines.push({
-          startMs: null,
-          endMs: null,
-          text: row,
-          words: [],
-          bg: false,
-          duet: false,
-          translation: false,
-          roman: false,
-        });
-      }
-    }
-  }
-
   const primary = lines.filter((l) => !l.bg && l.text.trim().length > 0);
   const lineCount = primary.length;
   const charCount = primary.reduce(
@@ -905,6 +749,246 @@ export function evaluateLyricsQuality(
   };
 }
 
+/** Evaluate verified lyrics quality directly from Rust's unified `parse_lyrics` output. */
+export function evaluateParsedLyricsQuality(
+  doc: ParsedLyricDocument,
+  trackDurationMs?: number,
+): LyricsQualityProfile {
+  const lines: ParsedLine[] = doc.lines.map((row) => {
+    const timedWords =
+      row.words.length >= 2
+        ? row.words.filter((w) => w.start !== null && w.end !== null)
+        : [];
+    const words =
+      timedWords.length === row.words.length
+        ? timedWords.map((w) => ({
+            startMs: w.start!,
+            endMs: w.end!,
+            text: w.text,
+          }))
+        : [];
+    const startMs = row.words[0]?.start ?? null;
+    const endMs =
+      row.words[row.words.length - 1]?.end ??
+      (words.length ? Math.max(...words.map((w) => w.endMs)) : null);
+    return {
+      startMs,
+      endMs,
+      text: row.words.map((w) => w.text).join(""),
+      words,
+      bg: row.bg,
+      duet: row.duet,
+      translation: Boolean(row.translation && row.translation.trim()),
+      roman: Boolean(row.roman && row.roman.trim()),
+    };
+  });
+  return computeQualityProfile(lines, doc.format, trackDurationMs);
+}
+
+export function evaluateLyricsQuality(
+  raw: string,
+  trackDurationMs?: number,
+): LyricsQualityProfile {
+  const trimmed = (raw || "").replace(/^\uFEFF/, "").trim();
+  const lines: ParsedLine[] = [];
+  let format = "TXT";
+
+  if (
+    trimmed.startsWith("<?xml") ||
+    /^<(?:[A-Za-z_][\w.-]*:)?tt\b/i.test(trimmed)
+  ) {
+    format = "TTML";
+    const pRegex =
+      /<(?:[A-Za-z_][\w.-]*:)?p\b([^>]*)>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?p>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = pRegex.exec(trimmed))) {
+      const attrs = m[1];
+      const body = m[2];
+      const beginVal = readXmlAttr(attrs, "begin");
+      const endVal = readXmlAttr(attrs, "end");
+      const agentVal = readXmlAttr(attrs, "agent") || "";
+      const pRole = (readXmlAttr(attrs, "role") || "").toLowerCase();
+      if (
+        [
+          "x-credit",
+          "translation",
+          "x-translation",
+          "romanization",
+          "transliteration",
+          "x-roman",
+        ].includes(pRole)
+      ) {
+        continue;
+      }
+      const bg =
+        pRole === "x-bg" ||
+        pRole === "background" ||
+        /\b(?:[A-Za-z_][\w.-]*:)?role\s*=\s*(?:"(?:x-bg|background)"|'(?:x-bg|background)')/i.test(
+          body,
+        );
+      const duet = agentVal === "v2";
+      const hasTr =
+        /\b(?:[A-Za-z_][\w.-]*:)?role\s*=\s*(?:"(?:x-translation|translation)"|'(?:x-translation|translation)')/i.test(
+          body,
+        );
+      const hasRm =
+        /\b(?:[A-Za-z_][\w.-]*:)?role\s*=\s*(?:"(?:x-roman|romanization|transliteration|x-rt[^"]*)"|'(?:x-roman|romanization|transliteration|x-rt[^']*)')/i.test(
+          body,
+        );
+
+      const strippedBody = body.replace(
+        /<(?:[A-Za-z_][\w.-]*:)?span\b[^>]*\b(?:[A-Za-z_][\w.-]*:)?role\s*=\s*(?:"(?:x-translation|translation|x-roman|romanization|transliteration|x-rt[^"]*)"|'(?:x-translation|translation|x-roman|romanization|transliteration|x-rt[^']*)')[^>]*>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?span>/gi,
+        "",
+      );
+
+      const words: { startMs: number; endMs: number; text: string }[] = [];
+      const spanRegex =
+        /<(?:[A-Za-z_][\w.-]*:)?span\b([^>]*)>([^<]*)<\/(?:[A-Za-z_][\w.-]*:)?span>/gi;
+      let sm: RegExpExecArray | null;
+      while ((sm = spanRegex.exec(strippedBody))) {
+        const sAttrs = sm[1];
+        const sText = sm[2];
+        const sb = readXmlAttr(sAttrs, "begin");
+        const se = readXmlAttr(sAttrs, "end");
+        if (sb && se && sText) {
+          const st = parseTimeMs(sb);
+          const en = parseTimeMs(se);
+          if (st !== null && en !== null) {
+            words.push({ startMs: st, endMs: en, text: sText });
+          }
+        }
+      }
+      const plain = strippedBody.replace(/<[^>]+>/g, "").trim();
+      if (!plain && !words.length) continue;
+      lines.push({
+        startMs: beginVal ? parseTimeMs(beginVal) : (words[0]?.startMs ?? null),
+        endMs: endVal
+          ? parseTimeMs(endVal)
+          : (words[words.length - 1]?.endMs ?? null),
+        text: plain || words.map((w) => w.text).join(""),
+        words,
+        bg,
+        duet,
+        translation: hasTr,
+        roman: hasRm,
+      });
+    }
+    const hasLinkedTr =
+      /<(?:[A-Za-z_][\w.-]*:)?translations\b/i.test(trimmed) &&
+      /<(?:[A-Za-z_][\w.-]*:)?translation\b/i.test(trimmed);
+    const hasLinkedRm =
+      /<(?:[A-Za-z_][\w.-]*:)?transliterations\b/i.test(trimmed) &&
+      /<(?:[A-Za-z_][\w.-]*:)?transliteration\b/i.test(trimmed);
+    if (hasLinkedTr || hasLinkedRm) {
+      for (const l of lines) {
+        if (hasLinkedTr) l.translation = true;
+        if (hasLinkedRm) l.roman = true;
+      }
+    }
+  } else {
+    const rawLines = trimmed
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const rangeRe = /^\[(\d+),(\d+)\](.*)$/;
+    const lrcRe = /^\[(\d{1,4}:[0-5]\d(?:[.:]\d{1,3})?)\](.*)$/;
+    const elrcWordRe = /<(\d{1,4}:[0-5]\d(?:[.:]\d{1,3})?)>([^<]*)/g;
+    const yrcWordRe = /\((\d+),(\d+),\d+\)([^(]*)/g;
+    const qrcWordRe = /([^(]+)\((\d+),(\d+)\)/g;
+
+    for (const row of rawLines) {
+      if (/^\[[A-Za-z][\w-]*:.*\]$/.test(row)) continue;
+      const rm = row.match(rangeRe);
+      if (rm) {
+        const startMs = Number(rm[1]);
+        const dur = Number(rm[2]);
+        const body = rm[3];
+        const words: { startMs: number; endMs: number; text: string }[] = [];
+        if (body.startsWith("(")) {
+          format = "YRC";
+          let wm: RegExpExecArray | null;
+          while ((wm = yrcWordRe.exec(body))) {
+            const ws = Number(wm[1]);
+            const wd = Number(wm[2]);
+            words.push({ startMs: ws, endMs: ws + wd, text: wm[3] });
+          }
+        } else {
+          format = "QRC";
+          let wm: RegExpExecArray | null;
+          while ((wm = qrcWordRe.exec(body))) {
+            const ws = Number(wm[2]);
+            const wd = Number(wm[3]);
+            words.push({ startMs: ws, endMs: ws + wd, text: wm[1] });
+          }
+        }
+        lines.push({
+          startMs,
+          endMs: startMs + dur,
+          text: words.length ? words.map((w) => w.text).join("") : body,
+          words,
+          bg: false,
+          duet: false,
+          translation: false,
+          roman: false,
+        });
+        continue;
+      }
+      const lm = row.match(lrcRe);
+      if (lm) {
+        const startMs = parseTimeMs(lm[1]);
+        const body = lm[2];
+        const words: { startMs: number; endMs: number; text: string }[] = [];
+        if (body.includes("<")) {
+          const matches = [...body.matchAll(elrcWordRe)];
+          for (let i = 0; i < matches.length; i++) {
+            const ws = parseTimeMs(matches[i][1]);
+            const nextWs = matches[i + 1]
+              ? parseTimeMs(matches[i + 1][1])
+              : null;
+            if (ws !== null && matches[i][2]) {
+              words.push({
+                startMs: ws,
+                endMs: nextWs ?? ws + 300,
+                text: matches[i][2],
+              });
+            }
+          }
+          if (words.length >= 2) format = "Enhanced LRC";
+        }
+        if (format === "TXT") format = "LRC";
+        const plain = words.length
+          ? words.map((w) => w.text).join("")
+          : body.trim();
+        if (plain) {
+          lines.push({
+            startMs,
+            endMs: words.length ? words[words.length - 1].endMs : null,
+            text: plain,
+            words,
+            bg: false,
+            duet: false,
+            translation: false,
+            roman: false,
+          });
+        }
+      } else {
+        lines.push({
+          startMs: null,
+          endMs: null,
+          text: row,
+          words: [],
+          bg: false,
+          duet: false,
+          translation: false,
+          roman: false,
+        });
+      }
+    }
+  }
+
+  return computeQualityProfile(lines, format, trackDurationMs);
+}
+
 function granularityRank(g: LyricsGranularity): number {
   return g === "word" ? 2 : g === "line" ? 1 : 0;
 }
@@ -922,7 +1006,7 @@ export function compareQuality(
     diff(granularityRank(a.granularity), granularityRank(b.granularity)) ||
     diff(a.timingCoverageBucket, b.timingCoverageBucket) ||
     diff(a.endTimingCoverageBucket, b.endTimingCoverageBucket) ||
-    diff(b.anomalyBucket, a.anomalyBucket) || // lower anomaly bucket wins
+    diff(b.anomalyBucket, a.anomalyBucket) ||
     diff(Number(a.spanHealthy), Number(b.spanHealthy)) ||
     diff(a.structuralRichness, b.structuralRichness) ||
     diff(a.secondaryRichness, b.secondaryRichness) ||
@@ -936,7 +1020,18 @@ export type RankedCandidate = {
   verifiedQuality?: LyricsQualityProfile;
 };
 
-/** Comparator for `Array.prototype.sort` (negative means `a` comes first). */
+function verifiedTier(c: RankedCandidate): number {
+  if (!c.verifiedQuality) return 1; // neutral: unverified never pretends to be verified
+  return c.verifiedQuality.hasRealLyrics && c.verifiedQuality.timelineHealthy
+    ? 2
+    : 0;
+}
+
+/**
+ * Strict weak ordering comparator for `Array.prototype.sort` (negative means `a` comes first).
+ * Every dimension is a pure function of a single candidate so transitivity holds across any
+ * mix of verified and unverified candidates regardless of arrival order.
+ */
 export function compareRankedCandidates(
   a: RankedCandidate,
   b: RankedCandidate,
@@ -947,12 +1042,20 @@ export function compareRankedCandidates(
   if (a.match.sameRecording !== b.match.sameRecording) {
     return a.match.sameRecording ? -1 : 1;
   }
-  // Only compare verified lyrics quality when BOTH candidates have been fetched & parsed!
-  if (a.verifiedQuality && b.verifiedQuality) {
+  const bandA = Math.round(a.match.score * 20);
+  const bandB = Math.round(b.match.score * 20);
+  if (bandA !== bandB) return bandB - bandA;
+
+  const tierA = verifiedTier(a);
+  const tierB = verifiedTier(b);
+  if (tierA !== tierB) return tierB - tierA;
+
+  if (tierA !== 1 && a.verifiedQuality && b.verifiedQuality) {
     const q = compareQuality(b.verifiedQuality, a.verifiedQuality);
     if (q !== 0) return q;
   }
-  if (Math.abs(b.match.score - a.match.score) >= 0.01) {
+
+  if (a.match.score !== b.match.score) {
     return b.match.score - a.match.score;
   }
   const pa = SOURCE_PRIORITY[a.source] ?? 99;
@@ -960,7 +1063,7 @@ export function compareRankedCandidates(
   return pa - pb;
 }
 
-/** Bounded in-memory LRU cache for verified lyrics & enriched candidate details. */
+/** Bounded in-memory LRU cache for verified lyrics. */
 export class LruCache<K, V> {
   private readonly map = new Map<K, V>();
   private readonly max: number;
@@ -985,43 +1088,92 @@ export class LruCache<K, V> {
   }
 }
 
-/** Run async provider tasks with bounded concurrency and per-task timeout. */
+/**
+ * Shared semaphore that bounds REAL in-flight backend work across timeouts and search batches.
+ * Slots are only released when the underlying worker promise actually settles.
+ */
+export class ConcurrencyLimiter {
+  private readonly limit: number;
+  private inFlight = 0;
+  private readonly queue: Array<{
+    isCancelled: () => boolean;
+    resolve: (acquired: boolean) => void;
+  }> = [];
+
+  constructor(limit: number) {
+    this.limit = Math.max(1, limit);
+  }
+
+  get activeCount(): number {
+    return this.inFlight;
+  }
+
+  acquire(isCancelled: () => boolean): Promise<boolean> {
+    if (isCancelled()) return Promise.resolve(false);
+    if (this.inFlight < this.limit) {
+      this.inFlight++;
+      return Promise.resolve(true);
+    }
+    return new Promise<boolean>((resolve) => {
+      this.queue.push({ isCancelled, resolve });
+    });
+  }
+
+  release(): void {
+    this.inFlight = Math.max(0, this.inFlight - 1);
+    while (this.queue.length > 0 && this.inFlight < this.limit) {
+      const next = this.queue.shift()!;
+      if (next.isCancelled()) {
+        next.resolve(false);
+        continue;
+      }
+      this.inFlight++;
+      next.resolve(true);
+    }
+  }
+}
+
+/**
+ * Run async provider tasks with true bounded concurrency (even across timeouts and batches).
+ * When `timeoutMs` elapses, `onTimeout` fires immediately for UI responsiveness while the
+ * underlying slot remains held until the real work settles.
+ */
 export async function runWithConcurrency<T>(
   items: T[],
-  limit: number,
+  limitOrLimiter: number | ConcurrencyLimiter,
   timeoutMs: number,
   worker: (item: T) => Promise<void>,
   isCancelled: () => boolean,
   onTimeout?: (item: T) => void,
 ): Promise<void> {
-  let cursor = 0;
-  const workers = Array.from(
-    { length: Math.min(limit, items.length) },
-    async () => {
-      while (!isCancelled()) {
-        const idx = cursor++;
-        if (idx >= items.length) break;
-        const item = items[idx];
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        let timedOut = false;
-        try {
-          await Promise.race([
-            worker(item),
-            new Promise<void>((resolve) => {
-              timer = setTimeout(() => {
-                timedOut = true;
-                resolve();
-              }, timeoutMs);
-            }),
-          ]);
-          if (timedOut && !isCancelled()) {
-            onTimeout?.(item);
-          }
-        } finally {
-          if (timer !== undefined) clearTimeout(timer);
-        }
+  const limiter =
+    typeof limitOrLimiter === "number"
+      ? new ConcurrencyLimiter(limitOrLimiter)
+      : limitOrLimiter;
+  const tasks = items.map(async (item) => {
+    const acquired = await limiter.acquire(isCancelled);
+    if (!acquired) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+    const work = Promise.resolve()
+      .then(() => worker(item))
+      .finally(() => limiter.release());
+    try {
+      await Promise.race([
+        work,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            resolve();
+          }, timeoutMs);
+        }),
+      ]);
+      if (timedOut && !isCancelled()) {
+        onTimeout?.(item);
       }
-    },
-  );
-  await Promise.allSettled(workers);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  });
+  await Promise.allSettled(tasks);
 }

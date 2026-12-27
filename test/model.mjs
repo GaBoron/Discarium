@@ -263,15 +263,18 @@ test("missing cover filter and fill-missing selection share coverState semantics
 });
 
 import {
+  ConcurrencyLimiter,
   LruCache,
   compareQuality,
   compareRankedCandidates,
   evaluateLyricsQuality,
+  evaluateParsedLyricsQuality,
   runWithConcurrency,
   scoreCandidate,
   splitArtists,
   versionTokens,
 } from "../ui/matching.ts";
+import { mergeEnrichedSelection } from "../ui/model.ts";
 
 test("matching engine handles multi-artist, version conflicts, ISRC and recording IDs", () => {
   assert.deepEqual(splitArtists("Alpha / Beta feat. Gamma & Alpha"), [
@@ -340,7 +343,72 @@ test("matching engine handles multi-artist, version conflicts, ISRC and recordin
   assert.equal(wrongIsrc.passesAutomaticGate, false);
 });
 
-test("lyrics quality evaluation distinguishes verified content, timing anomalies and never lets word-sync override recording match", () => {
+test("lyrics quality evaluation handles single-quoted and namespaced TTML consistently with parsed documents", () => {
+  const singleQuotedNamespacedTtml = `<?xml version='1.0' encoding='UTF-8'?>
+  <tt:tt xmlns:tt='http://www.w3.org/ns/ttml' xmlns:ttm='http://www.w3.org/ns/ttml#metadata'>
+    <tt:body><tt:div>
+      <tt:p begin='00:01.000' end='00:04.000'><tt:span begin='00:01.000' end='00:02.500'>One </tt:span><tt:span begin='00:02.500' end='00:04.000'>two</tt:span><tt:span ttm:role='x-translation'>一二</tt:span></tt:p>
+      <tt:p begin='00:05.000' end='00:08.000'><tt:span begin='00:05.000' end='00:06.500'>Three </tt:span><tt:span begin='00:06.500' end='00:08.000'>four</tt:span><tt:span ttm:role='x-translation'>三四</tt:span></tt:p>
+      <tt:p begin='00:10.000' end='00:14.000'><tt:span begin='00:10.000' end='00:12.000'>Five </tt:span><tt:span begin='00:12.000' end='00:14.000'>six</tt:span><tt:span ttm:role='x-translation'>五六</tt:span></tt:p>
+      <tt:p begin='00:15.000' end='00:20.000'><tt:span begin='00:15.000' end='00:17.500'>Seven </tt:span><tt:span begin='00:17.500' end='00:20.000'>eight</tt:span><tt:span ttm:role='x-translation'>七八</tt:span></tt:p>
+    </tt:div></tt:body>
+  </tt:tt>`;
+  const fromRaw = evaluateLyricsQuality(singleQuotedNamespacedTtml, 30_000);
+  const fromParsed = evaluateParsedLyricsQuality(
+    {
+      format: "TTML",
+      lines: [
+        {
+          words: [
+            { text: "One ", start: 1000, end: 2500 },
+            { text: "two", start: 2500, end: 4000 },
+          ],
+          translation: "一二",
+          roman: "",
+          duet: false,
+          bg: false,
+        },
+        {
+          words: [
+            { text: "Three ", start: 5000, end: 6500 },
+            { text: "four", start: 6500, end: 8000 },
+          ],
+          translation: "三四",
+          roman: "",
+          duet: false,
+          bg: false,
+        },
+        {
+          words: [
+            { text: "Five ", start: 10000, end: 12000 },
+            { text: "six", start: 12000, end: 14000 },
+          ],
+          translation: "五六",
+          roman: "",
+          duet: false,
+          bg: false,
+        },
+        {
+          words: [
+            { text: "Seven ", start: 15000, end: 17500 },
+            { text: "eight", start: 17500, end: 20000 },
+          ],
+          translation: "七八",
+          roman: "",
+          duet: false,
+          bg: false,
+        },
+      ],
+    },
+    30_000,
+  );
+  assert.deepEqual(fromRaw, fromParsed);
+  assert.equal(fromRaw.granularity, "word");
+  assert.equal(fromRaw.hasTranslation, true);
+  assert.equal(fromRaw.timelineHealthy, true);
+});
+
+test("lyrics quality evaluation distinguishes verified content, timing anomalies and preserves strict transitivity", () => {
   const wordTtml = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
     <p begin="00:01.000" end="00:04.000"><span begin="00:01.000" end="00:02.500">One </span><span begin="00:02.500" end="00:04.000">two</span><span ttm:role="x-translation">一二</span></p>
     <p begin="00:05.000" end="00:08.000"><span begin="00:05.000" end="00:06.500">Three </span><span begin="00:06.500" end="00:08.000">four</span><span ttm:role="x-translation">三四</span></p>
@@ -386,36 +454,134 @@ test("lyrics quality evaluation distinguishes verified content, timing anomalies
     { source: "LRCLIB", match: studioMatch, verifiedQuality: pLine },
   ].sort(compareRankedCandidates);
   assert.equal(ranked[0].source, "LRCLIB");
+
+  // Strict transitivity across all 6 permutations of mixed verified/unverified candidates
+  const mk = (id, score, verifiedQuality) => ({
+    id,
+    source: "LRCLIB",
+    match: { ...studioMatch, score },
+    verifiedQuality,
+  });
+  const itemA = mk("A", 0.9, pLine);
+  const itemB = mk("B", 0.85, undefined);
+  const itemC = mk("C", 0.8, pWord);
+  const perms = [
+    [itemA, itemB, itemC],
+    [itemA, itemC, itemB],
+    [itemB, itemA, itemC],
+    [itemB, itemC, itemA],
+    [itemC, itemA, itemB],
+    [itemC, itemB, itemA],
+  ];
+  for (const perm of perms) {
+    const order = [...perm].sort(compareRankedCandidates).map((x) => x.id);
+    assert.deepEqual(order, ["A", "B", "C"]);
+  }
 });
 
-test("LRU cache evicts oldest and runWithConcurrency bounds parallelism and handles timeouts", async () => {
+test("async enrichment respects missing-only switch, coverState and manual toggles", () => {
+  const draft = {
+    fields: { title: "Song", composer: "Existing Composer", genre: "Rock" },
+    cover: "",
+    coverState: "unreadable",
+  };
+  const base = {
+    fields: { title: "Song", artist: "Singer" },
+    image: "",
+  };
+  const enriched = {
+    fields: {
+      title: "Song",
+      artist: "Singer",
+      composer: "Online Composer",
+      genre: "Pop",
+      lyricist: "Online Lyricist",
+    },
+    image: "https://coverartarchive.org/release/12345678-1234-1234-1234-1234567890ab/front-500",
+  };
+  // User clicked "只补缺失" while enrichment was in-flight: currentSelected = ["artist"]
+  const missingResult = mergeEnrichedSelection(
+    draft,
+    base,
+    enriched,
+    ["artist"],
+    true,
+    new Set(),
+  );
+  // Only missing field "lyricist" is added; existing composer/genre and unreadable cover are NOT auto-selected!
+  assert.deepEqual(missingResult.sort(), ["artist", "lyricist"]);
+
+  // If user manually unchecked lyricist before arrival (or toggled cover), respect manual toggle
+  const manualResult = mergeEnrichedSelection(
+    { ...draft, coverState: "none" },
+    base,
+    enriched,
+    ["artist"],
+    true,
+    new Set(["lyricist", "cover"]),
+  );
+  assert.deepEqual(manualResult, ["artist"]);
+});
+
+test("ConcurrencyLimiter enforces true in-flight bound across timeouts and overlapping batches", async () => {
   const cache = new LruCache(2);
   cache.set("a", 1);
   cache.set("b", 2);
-  assert.equal(cache.get("a"), 1); // refresh "a"
+  assert.equal(cache.get("a"), 1);
   cache.set("c", 3);
   assert.equal(cache.get("b"), undefined);
   assert.equal(cache.get("a"), 1);
 
+  const limiter = new ConcurrencyLimiter(2);
   let active = 0;
   let maxActive = 0;
+  const started = [];
   const timedOut = [];
-  await runWithConcurrency(
-    ["fast1", "slow", "fast2", "fast3"],
-    2,
-    40,
+  let batch1Cancelled = false;
+
+  const batch1 = runWithConcurrency(
+    ["b1-slow1", "b1-slow2", "b1-queued"],
+    limiter,
+    25,
     async (item) => {
+      started.push(item);
       active++;
       maxActive = Math.max(maxActive, active);
       try {
-        await new Promise((r) => setTimeout(r, item === "slow" ? 120 : 10));
+        await new Promise((r) => setTimeout(r, 90));
+      } finally {
+        active--;
+      }
+    },
+    () => batch1Cancelled,
+    (item) => timedOut.push(item),
+  );
+
+  // Wait for batch1's 2 slow items to time out in UI while still holding real slots,
+  // then cancel batch1 and immediately start batch2 on the SAME shared limiter.
+  await new Promise((r) => setTimeout(r, 40));
+  batch1Cancelled = true;
+
+  const batch2 = runWithConcurrency(
+    ["b2-1", "b2-2", "b2-3"],
+    limiter,
+    200,
+    async (item) => {
+      started.push(item);
+      active++;
+      maxActive = Math.max(maxActive, active);
+      try {
+        await new Promise((r) => setTimeout(r, 20));
       } finally {
         active--;
       }
     },
     () => false,
-    (item) => timedOut.push(item),
   );
-  assert.ok(maxActive <= 2);
-  assert.deepEqual(timedOut, ["slow"]);
+
+  await Promise.all([batch1, batch2]);
+  assert.ok(maxActive <= 2, `expected real in-flight <= 2, got ${maxActive}`);
+  assert.deepEqual(timedOut.sort(), ["b1-slow1", "b1-slow2"]);
+  assert.equal(started.includes("b1-queued"), false);
+  assert.equal(limiter.activeCount, 0);
 });

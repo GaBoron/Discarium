@@ -1260,6 +1260,15 @@ fn aligned_providers_and_enrichment_regression() -> anyhow::Result<()> {
     });
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert!(cooled.notice.is_some());
+    let recovered = cache.enrich_with("k", &base, || t0 + Duration::from_secs(31), || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        let mut p = DetailPatch::default();
+        p.fields.insert("genre".into(), "Jazz".into());
+        Ok(p)
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(recovered.candidate.fields["genre"], "Jazz");
+    assert!(recovered.notice.is_none());
 
     // Cover Art Archive allowlist & controlled redirect safety
     let caa = reqwest::Url::parse("https://coverartarchive.org/release/12345678-1234-1234-1234-1234567890ab/front-500")?;

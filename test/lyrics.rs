@@ -98,6 +98,12 @@ fn ttml_linked_translations_and_transliterations() -> anyhow::Result<()> {
     assert_eq!(doc.lines[0].translation, "你好");
     assert_eq!(doc.lines[0].roman, "konnichiwa");
     assert_eq!(doc.lines[0].words.len(), 2);
+
+    let ns_single = r#"<?xml version='1.0' encoding='UTF-8'?><tt:tt xmlns:tt='http://www.w3.org/ns/ttml' xmlns:ttm='http://www.w3.org/ns/ttml#metadata'><tt:body><tt:div><tt:p begin='00:01.000' end='00:03.000'><tt:span begin='00:01.000' end='00:02.000'>A </tt:span><tt:span begin='00:02.000' end='00:03.000'>B</tt:span><tt:span ttm:role='x-translation'>甲乙</tt:span></tt:p></tt:div></tt:body></tt:tt>"#;
+    let ns_doc = parse(ns_single)?;
+    assert_eq!(ns_doc.format, "TTML");
+    assert_eq!(ns_doc.lines[0].words.len(), 2);
+    assert_eq!(ns_doc.lines[0].translation, "甲乙");
     Ok(())
 }
 

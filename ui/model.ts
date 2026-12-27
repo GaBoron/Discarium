@@ -115,6 +115,17 @@ export const api = {
   },
   lyrics: (id: string, source: string, context?: Record<string, string>) =>
     invoke<string>("fetch_lyrics", { id, source, context: context ?? null }),
+  parseLyrics: (value: string) =>
+    invoke<{
+      format: string;
+      lines: {
+        words: { text: string; start: number | null; end: number | null }[];
+        translation: string;
+        roman: string;
+        duet: boolean;
+        bg: boolean;
+      }[];
+    }>("parse_lyrics", { value }),
   enrich: (candidate: Candidate, source: string) =>
     invoke<EnrichedCandidate>("enrich_candidate", { candidate, source }),
   cover: (url: string) => invoke<string>("fetch_cover", { url }),
@@ -147,6 +158,26 @@ export function pickCandidateFields(
     ),
     ...(candidate.image && (!missing || !hasCover(draft)) ? ["cover"] : []),
   ];
+}
+export function mergeEnrichedSelection(
+  draft: Pick<Track, "fields" | "cover" | "coverState">,
+  base: Pick<Candidate, "fields" | "image">,
+  enriched: Pick<Candidate, "fields" | "image">,
+  currentSelected: string[],
+  missing: boolean,
+  manuallyToggled: ReadonlySet<string>,
+) {
+  const eligible = new Set(pickCandidateFields(draft, enriched, missing));
+  const next = new Set(currentSelected);
+  for (const k of eligible) {
+    if (manuallyToggled.has(k)) continue;
+    const isNew =
+      k === "cover"
+        ? !base.image && Boolean(enriched.image)
+        : !base.fields[k] && Boolean(enriched.fields[k]);
+    if (isNew) next.add(k);
+  }
+  return [...next];
 }
 export function mergeTracks(tracks: Track[], updated: Track[]) {
   if (!updated.length) return tracks;

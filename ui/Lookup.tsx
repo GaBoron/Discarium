@@ -8,17 +8,19 @@ import {
   api,
   previewCovers,
   pickCandidateFields,
+  mergeEnrichedSelection,
   names,
   duration,
   title,
   type Track,
   type Candidate,
-  type EnrichedCandidate,
 } from "./model";
 import {
+  ConcurrencyLimiter,
   LruCache,
   compareRankedCandidates,
   evaluateLyricsQuality,
+  evaluateParsedLyricsQuality,
   removeVersionNoise,
   runWithConcurrency,
   scoreCandidate,
@@ -52,8 +54,9 @@ const metadataSources = [
 const SEARCH_CONCURRENCY = 6;
 const PROVIDER_TIMEOUT_MS = 8_000;
 
+const searchLimiter = new ConcurrencyLimiter(SEARCH_CONCURRENCY);
 const lyricCache = new LruCache<string, string>(64);
-const detailCache = new LruCache<string, EnrichedCandidate>(64);
+const profileCache = new LruCache<string, LyricsQualityProfile>(64);
 
 type Match = Candidate & {
   source: string;
@@ -143,6 +146,8 @@ export function Lookup({
   const [error, setError] = useState("");
   const generation = useRef(0);
   const detailGeneration = useRef(0);
+  const selectionMode = useRef<"all" | "missing">("all");
+  const manuallyToggled = useRef<Set<string>>(new Set());
   const [pending, setPending] = useState(0);
   const [failures, setFailures] = useState<string[]>([]);
 
@@ -178,7 +183,7 @@ export function Lookup({
 
     void runWithConcurrency(
       targets,
-      SEARCH_CONCURRENCY,
+      searchLimiter,
       PROVIDER_TIMEOUT_MS,
       async (provider) => {
         const words =
@@ -190,10 +195,8 @@ export function Lookup({
           if (request !== generation.current || settled.has(provider)) return;
           const incoming: Match[] = rows.map((c) => {
             const key = candidateKey(provider, c.id);
-            const cachedLyric = lyrics && key ? lyricCache.get(key) : undefined;
-            const verifiedQuality = cachedLyric
-              ? evaluateLyricsQuality(cachedLyric, trackQuery.durationMs)
-              : undefined;
+            const verifiedQuality =
+              lyrics && key ? profileCache.get(key) : undefined;
             return {
               ...c,
               source: provider,
@@ -242,8 +245,17 @@ export function Lookup({
         value = await api.lyrics(c.id, c.source, c.context);
         if (key) lyricCache.set(key, value);
       }
+      let profile = key ? profileCache.get(key) : undefined;
+      if (!profile) {
+        try {
+          const parsed = await api.parseLyrics(value);
+          profile = evaluateParsedLyricsQuality(parsed, trackQuery.durationMs);
+        } catch {
+          profile = evaluateLyricsQuality(value, trackQuery.durationMs);
+        }
+        if (key) profileCache.set(key, profile);
+      }
       if (request !== generation.current) return;
-      const profile = evaluateLyricsQuality(value, trackQuery.durationMs);
       setVerifiedProfile(profile);
       setCandidate({
         ...c,
@@ -269,6 +281,8 @@ export function Lookup({
   }
 
   function choose(c: Match, missing: boolean, triggerEnrich = false) {
+    selectionMode.current = missing ? "missing" : "all";
+    manuallyToggled.current = new Set();
     setCandidate(c);
     setError("");
     setSelected(pickCandidateFields(draft, c, missing));
@@ -277,19 +291,6 @@ export function Lookup({
     setDetailNotice("");
     const key = candidateKey(c.source, c.id);
     if (!key) return;
-    const cached = detailCache.get(key);
-    if (cached) {
-      const merged: Match = {
-        ...c,
-        ...cached.candidate,
-        source: c.source,
-        match: c.match,
-      };
-      setCandidate(merged);
-      setSelected(pickCandidateFields(draft, merged, missing));
-      setDetailNotice(cached.notice ? tr(cached.notice) : "");
-      return;
-    }
 
     const reqId = ++detailGeneration.current;
     setEnriching(true);
@@ -297,7 +298,6 @@ export function Lookup({
       .enrich(c, c.source)
       .then((res) => {
         if (reqId !== detailGeneration.current) return;
-        detailCache.set(key, res);
         const merged: Match = {
           ...c,
           ...res.candidate,
@@ -305,16 +305,16 @@ export function Lookup({
           match: c.match,
         };
         setCandidate(merged);
-        setSelected((prev) => {
-          const updated = new Set(prev);
-          for (const k of pickCandidateFields(draft, merged, missing)) {
-            if (!(k in c.fields) || !c.fields[k]) updated.add(k);
-          }
-          if (!c.image && merged.image && (!missing || !draft.cover)) {
-            updated.add("cover");
-          }
-          return [...updated];
-        });
+        setSelected((prev) =>
+          mergeEnrichedSelection(
+            draft,
+            c,
+            merged,
+            prev,
+            selectionMode.current === "missing",
+            manuallyToggled.current,
+          ),
+        );
         setDetailNotice(res.notice ? tr(res.notice) : "");
       })
       .catch(() => {
@@ -568,13 +568,14 @@ export function Lookup({
                     key={k}
                     className="compare"
                     disabled={busy}
-                    onClick={() =>
+                    onClick={() => {
+                      manuallyToggled.current.add(k);
                       setSelected(
                         selected.includes(k)
                           ? selected.filter((x) => x !== k)
                           : [...selected, k],
-                      )
-                    }
+                      );
+                    }}
                   >
                     <span
                       className={
