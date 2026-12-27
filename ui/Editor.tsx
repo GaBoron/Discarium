@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { api, names, duration, title, file, mb, type Track } from "./model";
-import { ActionBar, Cover, FieldsForm } from "./parts";
+import { ActionBar, TransitionItem, Cover, FieldsForm } from "./parts";
 export function Editor({
   draft,
   update,
@@ -84,29 +84,28 @@ export function Editor({
               <PenLine />
             </span>
           </button>
-          <motion.div
-            key={draft.path}
-            initial={{ y: 6, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            className="grow track-heading"
-          >
-            <h1 data-tip={title(draft)}>{title(draft)}</h1>
-            <p>
-              {draft.fields.artist || tr("未知歌手")} ·{" "}
-              {draft.fields.album || tr("未知专辑")}
-            </p>
-            <div className="info">
-              <strong>{ext}</strong>
-              {[
-                duration(draft.seconds),
-                draft.hz ? draft.hz / 1000 + " kHz" : "",
-                draft.bitrate ? draft.bitrate + " kbps" : "",
-                mb(draft.size),
-              ]
-                .filter(Boolean)
-                .join("  ·  ")}
-            </div>
-          </motion.div>
+          <div className="grow track-heading">
+            <AnimatePresence mode="popLayout">
+              <TransitionItem key={draft.path} variant="heading">
+                <h1 data-tip={title(draft)}>{title(draft)}</h1>
+                <p>
+                  {draft.fields.artist || tr("未知歌手")} ·{" "}
+                  {draft.fields.album || tr("未知专辑")}
+                </p>
+                <div className="info">
+                  <strong>{ext}</strong>
+                  {[
+                    duration(draft.seconds),
+                    draft.hz ? draft.hz / 1000 + " kHz" : "",
+                    draft.bitrate ? draft.bitrate + " kbps" : "",
+                    mb(draft.size),
+                  ]
+                    .filter(Boolean)
+                    .join("  ·  ")}
+                </div>
+              </TransitionItem>
+            </AnimatePresence>
+          </div>
         </div>
         <nav>
           {[tr("基本标签"), tr("内嵌歌词"), tr("封面")].map((v, i) => (
