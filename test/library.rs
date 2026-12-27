@@ -567,8 +567,8 @@ fn library_cache_budget_and_eviction() -> anyhow::Result<()> {
             .count(),
         count - 1
     );
-    // Restore the deleted track for the remaining budget tests below.
-    let restore_png = make_cover_png(0)?;
+    // Restore the deleted track with a distinct cover seed so all `count` thumbnails remain unique.
+    let restore_png = make_cover_png(count as u8)?;
     write_synthetic_wav(
         std::path::Path::new(&ready_to_delete),
         "Song Restored",
