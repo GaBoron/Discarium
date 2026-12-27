@@ -18,7 +18,7 @@ import {
   Folder,
   AudioLines,
 } from "lucide-react";
-import { api, diff, mb, file, names, type Library, type Track } from "./model";
+import { api, diff, file, names, type Library, type Track } from "./model";
 import { spring, Sheet } from "./parts";
 import { Picker } from "./Picker";
 import { Sidebar } from "./Sidebar";
@@ -384,6 +384,14 @@ function App() {
                     </button>
                   </motion.div>
                 ))}
+                <button
+                  className="pale"
+                  disabled={busy}
+                  onClick={() => scan(false, null, true)}
+                >
+                  <RotateCw className={busy ? "spin" : ""} />
+                  {tr("重建缓存")}
+                </button>
                 {!!lib.warnings.length && <h3>{tr("扫描提示")}</h3>}
                 {lib.warnings.map((v, i) => (
                   <p key={i}>{message(v)}</p>
@@ -441,31 +449,6 @@ function App() {
                     }}
                   />
                 </div>
-                <h3>
-                  {tr("曲库缓存")} · {mb(lib.bytes)}
-                </h3>
-                <p>{lib.cache}</p>
-                <p>
-                  {tr(
-                    "扫描时自动移除失效记录，仅保留最多 64 MB 的索引和封面缩略图。",
-                  )}
-                </p>
-                <button
-                  className="pale"
-                  disabled={busy}
-                  onClick={() => scan(false, null, true)}
-                >
-                  <RotateCw className={busy ? "spin" : ""} />
-                  {tr("重建缓存")}
-                </button>
-                <h3>{tr("写入与备份")}</h3>
-                <p>
-                  {tr(
-                    "每次写入前，会在歌曲旁保留以 .discarium.bak 结尾的原文件。备份不参与缓存清理。需要恢复时，复制备份并改回原音频扩展名。",
-                  )}
-                </p>
-                <h3>{tr("过渡动画")}</h3>
-                <p>{tr("自动遵循 Windows 的动画效果设置。")}</p>
               </div>
             </Sheet>
           )}
