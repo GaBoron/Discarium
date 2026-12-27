@@ -429,7 +429,9 @@ pub fn parse_search(raw: &str, source: &str) -> Result<Vec<Candidate>> {
                 let release_id = text(&release["id"]);
                 if is_uuid36(&release_id) {
                     c.context.insert("releaseId".into(), release_id.clone());
-                    c.image = format!("https://coverartarchive.org/release/{release_id}/front-500");
+                    c.image = cover_url(&format!(
+                        "https://coverartarchive.org/release/{release_id}/front-500"
+                    ));
                 }
                 let album_artist = release["artist-credit"]
                     .as_array()
