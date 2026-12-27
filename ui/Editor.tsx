@@ -27,7 +27,7 @@ export function Editor({
   dirty: boolean;
   save: () => void;
   undo: () => void;
-  lookup: () => void;
+  lookup: (lyrics?: boolean) => void;
   report: (s: string) => void;
   dir: number;
 }) {
@@ -136,6 +136,10 @@ export function Editor({
               ) : tab === 1 ? (
                 <div className="column lyrics">
                   <div className="line">
+                    <button onClick={() => lookup(true)}>
+                      <Search />
+                      搜索歌词
+                    </button>
                     <button onClick={() => pick(false)}>
                       <FileUp />
                       导入文本
@@ -185,7 +189,7 @@ export function Editor({
         </motion.div>
       </AnimatePresence>
       <footer>
-        <button className="pale" onClick={lookup}>
+        <button className="pale" onClick={() => lookup()}>
           <Search />
           在线匹配
         </button>

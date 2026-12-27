@@ -818,3 +818,12 @@ select option::checkmark {
 body:has(> .cover-flight) .sleeve {
   visibility: hidden;
 }
+
+.lyric-preview {
+  white-space: pre-wrap;
+  line-height: 2;
+  color: inherit;
+}
+.lyrics .line {
+  flex-wrap: wrap;
+}

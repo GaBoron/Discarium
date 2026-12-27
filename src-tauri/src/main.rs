@@ -82,6 +82,10 @@ async fn search(query: String, source: String) -> Result<Vec<online::Candidate>,
     work(move || online::search(&query, &source)).await
 }
 #[tauri::command]
+async fn fetch_lyrics(id: u64) -> Result<String, String> {
+    work(move || online::lyrics(id)).await
+}
+#[tauri::command]
 async fn fetch_cover(url: String) -> Result<String, String> {
     work(move || online::cover(&url)).await
 }
@@ -154,6 +158,7 @@ fn main() {
             save,
             search,
             fetch_cover,
+            fetch_lyrics,
             import_file,
             export_file
         ])

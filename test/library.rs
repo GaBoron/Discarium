@@ -109,3 +109,20 @@ fn metadata_search() {
         assert!(!results.unwrap().is_empty());
     }
 }
+
+#[test]
+fn lyric_response() {
+    use serde_json::json;
+    let text = "[00:01.25]测试行\n";
+    assert_eq!(
+        online::extract_lyrics(&json!({"code":200,"lrc":{"lyric":text}})).unwrap(),
+        text
+    );
+    for invalid in [
+        json!({"code":200,"nolyric":true}),
+        json!({"code":200,"lrc":{"lyric":" "}}),
+        json!({"code":403}),
+    ] {
+        assert!(online::extract_lyrics(&invalid).is_err());
+    }
+}

@@ -7,6 +7,7 @@ use std::{io::Read, time::Duration};
 
 #[derive(Serialize)]
 pub struct Candidate {
+    id: Option<u64>,
     fields: Fields,
     image: String,
     seconds: u64,
@@ -56,6 +57,7 @@ pub fn search(query: &str, source: &str) -> Result<Vec<Candidate>> {
                 .collect::<Vec<_>>()
                 .join(" / ");
             list.push(Candidate {
+                id: v["id"].as_u64(),
                 fields: Fields::from([
                     ("title".into(), text(&v["name"])),
                     ("artist".into(), artists),
@@ -105,6 +107,7 @@ pub fn search(query: &str, source: &str) -> Result<Vec<Candidate>> {
                 text(&v["releaseDate"]).chars().take(10).collect(),
             );
             list.push(Candidate {
+                id: None,
                 fields,
                 image: text(&v["artworkUrl100"]).replace("100x100bb", "1000x1000bb"),
                 seconds: v["trackTimeMillis"].as_u64().unwrap_or_default() / 1000,
@@ -113,6 +116,25 @@ pub fn search(query: &str, source: &str) -> Result<Vec<Candidate>> {
     }
     Ok(list)
 }
+pub fn lyrics(id: u64) -> Result<String> {
+    let response = client()?
+        .get("https://music.163.com/api/song/lyric")
+        .header("Referer", "https://music.163.com/")
+        .query(&[("id", id.to_string()), ("lv", "-1".into())])
+        .send()?
+        .error_for_status()?;
+    let json: Value = serde_json::from_reader(response.take(2 * 1024 * 1024))?;
+    extract_lyrics(&json)
+}
+
+pub fn extract_lyrics(json: &Value) -> Result<String> {
+    ensure!(json["code"] == 200, "网易云音乐暂不可用");
+    ensure!(json["nolyric"] != true, "这首歌是纯音乐");
+    let lyrics = json["lrc"]["lyric"].as_str().unwrap_or_default();
+    ensure!(!lyrics.trim().is_empty(), "暂无可用歌词，请选择其他版本");
+    Ok(lyrics.to_owned())
+}
+
 pub fn cover(url: &str) -> Result<String> {
     let u = reqwest::Url::parse(url)?;
     let host = u.host_str().unwrap_or_default();

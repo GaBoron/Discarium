@@ -11,10 +11,12 @@ import {
 } from "./model";
 import { Cover, Sheet } from "./parts";
 export function Lookup({
+  lyrics,
   draft,
   apply,
   close,
 }: {
+  lyrics: boolean;
   draft: Track;
   apply: (t: Track) => void;
   close: () => void;
@@ -35,6 +37,19 @@ export function Lookup({
     setResults(undefined);
     try {
       setResults(await api.search(query.trim(), source));
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function preview(c: Candidate) {
+    if (!c.id) return setError("此版本缺少曲目编号");
+    setBusy(true);
+    setError("");
+    try {
+      const value = await api.lyrics(c.id);
+      setCandidate({ ...c, fields: { ...c.fields, lyrics: value } });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -79,7 +94,7 @@ export function Lookup({
   }
   return (
     <Sheet
-      title="在线匹配"
+      title={lyrics ? "搜索歌词 · 网易云音乐" : "在线匹配"}
       close={() => {
         if (!busy) close();
       }}
@@ -101,26 +116,31 @@ export function Lookup({
               }}
             >
               <input
+                disabled={busy}
                 autoFocus
                 aria-label="关键词"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <select
-                aria-label="匹配平台"
-                disabled={busy}
-                value={source}
-                onChange={(e) => {
-                  setResults(undefined);
-                  setSource(e.target.value);
-                }}
-              >
-                {["网易云音乐", "Apple Music · 香港", "Apple Music · 美国"].map(
-                  (s) => (
+              {!lyrics && (
+                <select
+                  aria-label="匹配平台"
+                  disabled={busy}
+                  value={source}
+                  onChange={(e) => {
+                    setResults(undefined);
+                    setSource(e.target.value);
+                  }}
+                >
+                  {[
+                    "网易云音乐",
+                    "Apple Music · 香港",
+                    "Apple Music · 美国",
+                  ].map((s) => (
                     <option key={s}>{s}</option>
-                  ),
-                )}
-              </select>
+                  ))}
+                </select>
+              )}
               <button className="primary" disabled={busy}>
                 <Search />
                 搜索
@@ -143,7 +163,8 @@ export function Lookup({
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: Math.min(i, 8) * 0.024 }}
-                    onClick={() => choose(c, false)}
+                    disabled={busy}
+                    onClick={() => (lyrics ? preview(c) : choose(c, false))}
                   >
                     <Cover path={c.fields.title} src={c.image} />
                     <span className="grow">
@@ -157,6 +178,48 @@ export function Lookup({
                 ))
               )}
             </div>
+          </motion.div>
+        ) : lyrics ? (
+          <motion.div
+            key="preview"
+            className="column"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+          >
+            <div className="line">
+              <button onClick={() => setCandidate(undefined)}>
+                <ChevronLeft />
+                返回
+              </button>
+              <b>
+                {candidate.fields.title} · {candidate.fields.artist}
+              </b>
+            </div>
+            <div className="scroll">
+              <p className="lyric-preview">{candidate.fields.lyrics}</p>
+            </div>
+            <footer>
+              <small>
+                {draft.fields.lyrics
+                  ? "将替换草稿中的歌词"
+                  : "保存标签后写入文件"}
+              </small>
+              <button
+                className="primary"
+                onClick={() => {
+                  apply({
+                    ...draft,
+                    fields: {
+                      ...draft.fields,
+                      lyrics: candidate.fields.lyrics,
+                    },
+                  });
+                  close();
+                }}
+              >
+                应用到草稿
+              </button>
+            </footer>
           </motion.div>
         ) : (
           <motion.div

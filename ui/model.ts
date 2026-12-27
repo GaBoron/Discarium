@@ -34,7 +34,12 @@ export type Library = {
   cache: string;
   bytes: number;
 };
-export type Candidate = { fields: Fields; image: string; seconds: number };
+export type Candidate = {
+  id: number | null;
+  fields: Fields;
+  image: string;
+  seconds: number;
+};
 export const api = {
   scan: (add = false, remove: string | null = null, rebuild = false) =>
     invoke<Library>("scan", { add, remove, rebuild }),
@@ -48,6 +53,7 @@ export const api = {
     }),
   search: (query: string, source: string) =>
     invoke<Candidate[]>("search", { query, source }),
+  lyrics: (id: number) => invoke<string>("fetch_lyrics", { id }),
   cover: (url: string) => invoke<string>("fetch_cover", { url }),
   pick: (image: boolean) => invoke<string | null>("import_file", { image }),
   export: (image: boolean, value: string) =>

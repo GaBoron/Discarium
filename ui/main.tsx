@@ -240,9 +240,9 @@ function App() {
                   show("save");
                 }}
                 undo={() => update(track)}
-                lookup={() => {
+                lookup={(lyrics) => {
                   ++serial.current;
-                  show("lookup");
+                  show(lyrics ? "lyrics" : "lookup");
                 }}
               />
             </div>
@@ -352,8 +352,9 @@ function App() {
               </div>
             </Sheet>
           )}
-          {panel === "lookup" && draft && (
+          {(panel === "lookup" || panel === "lyrics") && draft && (
             <Lookup
+              lyrics={panel === "lyrics"}
               key={panel}
               draft={draft}
               apply={update}
