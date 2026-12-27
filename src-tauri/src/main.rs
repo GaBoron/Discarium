@@ -124,7 +124,12 @@ async fn import_file(image: bool) -> Result<Option<String>, String> {
         let file = if image {
             dialog.add_filter("封面", &["jpg", "jpeg", "png", "webp"])
         } else {
-            dialog.add_filter("歌词", &["lrc", "txt", "ttml", "srt", "spl", "yrc", "qrc"])
+            dialog.add_filter(
+                "歌词",
+                &[
+                    "lrc", "txt", "ttml", "srt", "spl", "lys", "vtt", "yrc", "qrc",
+                ],
+            )
         };
         let Some(p) = file.pick_file() else {
             return Ok(None);
@@ -139,7 +144,7 @@ async fn import_file(image: bool) -> Result<Option<String>, String> {
     .await
 }
 #[tauri::command]
-async fn export_file(value: String, image: bool) -> Result<bool, String> {
+async fn export_file(value: String, image: bool, format: Option<String>) -> Result<bool, String> {
     work(move || {
         let (name, bytes) = if image {
             let (prefix, data) = value
@@ -154,31 +159,20 @@ async fn export_file(value: String, image: bool) -> Result<bool, String> {
             };
             (format!("cover.{ext}"), STANDARD.decode(data)?)
         } else {
-            let ext = lyrics::extension(lyrics::detect(&value));
+            let ext =
+                lyrics::extension(format.as_deref().unwrap_or_else(|| lyrics::detect(&value)));
             (format!("lyrics.{ext}"), value.into_bytes())
         };
-        let Some(p) = rfd::FileDialog::new().set_file_name(name).save_file() else {
+        let ext = name.rsplit_once('.').unwrap().1;
+        let Some(p) = rfd::FileDialog::new()
+            .add_filter(ext, &[ext])
+            .set_file_name(&name)
+            .save_file()
+        else {
             return Ok(false);
         };
         ensure!(
-            matches!(
-                p.extension()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .to_lowercase()
-                    .as_str(),
-                "jpg"
-                    | "jpeg"
-                    | "webp"
-                    | "png"
-                    | "txt"
-                    | "lrc"
-                    | "ttml"
-                    | "srt"
-                    | "spl"
-                    | "yrc"
-                    | "qrc"
-            ),
+            p.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext)),
             "请使用图片或歌词文件扩展名"
         );
         fs::write(p, bytes)?;

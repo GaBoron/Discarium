@@ -17,8 +17,10 @@ export const formats = [
   "LRC",
   "Enhanced LRC",
   "SPL",
-  "YRC",
-  "QRC",
+  "LYS",
+  "WebVTT",
+  "ASS",
+  "SSA",
   "SRT",
   "TXT",
 ];

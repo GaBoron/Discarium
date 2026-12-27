@@ -35,6 +35,7 @@ fn single(text: &str, start: Option<u64>, end: Option<u64>) -> Line {
 
 static STAMP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\[<](\d{1,4}:[0-5]\d(?:[.:]\d{1,3})?)[\]>]").unwrap());
+static LYS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[([0-8])\]").unwrap());
 static RANGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[(\d+),(\d+)\]").unwrap());
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\((\d+),(\d+)(?:,\d+)?\)").unwrap());
 static META: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\[[A-Za-z][\w-]*:.*\]$").unwrap());
@@ -57,10 +58,16 @@ pub fn detect(raw: &str) -> &'static str {
     if raw.starts_with("<?xml") || raw.starts_with("<tt") {
         return "TTML";
     }
+    if raw.starts_with("WEBVTT") {
+        return "WebVTT";
+    }
     if raw.lines().any(|line| line.contains(" --> ")) {
         return "SRT";
     }
     for line in raw.lines().map(str::trim) {
+        if LYS.is_match(line) && TOKEN.is_match(line) {
+            return "LYS";
+        }
         if let Some(m) = RANGE.find(line) {
             return if line[m.end()..].starts_with('(') {
                 "YRC"
@@ -129,7 +136,11 @@ fn timed(line: &str) -> Result<Vec<Line>> {
 }
 
 fn karaoke(line: &str, yrc: bool) -> Result<Line> {
-    let head = RANGE.find(line).context("无效逐字歌词")?;
+    let voice = LYS.captures(line).map(|c| c[1].parse::<u8>().unwrap());
+    let head = RANGE
+        .find(line)
+        .or_else(|| LYS.find(line))
+        .context("无效逐字歌词")?;
     let body = &line[head.end()..];
     let mut words = vec![];
     let mut last = 0;
@@ -159,6 +170,8 @@ fn karaoke(line: &str, yrc: bool) -> Result<Line> {
     );
     Ok(Line {
         words,
+        bg: voice.is_some_and(|v| v >= 6),
+        duet: voice.is_some_and(|v| v % 3 == 2),
         ..Default::default()
     })
 }
@@ -255,6 +268,17 @@ pub fn parse(raw: &str) -> Result<Document> {
     let mut lines = match format {
         "TTML" => xml_lines(raw)?,
         "SRT" => subtitles(raw)?,
+        "WebVTT" => {
+            let mut rows = subtitles(raw.split_once('\n').context("无效 SRT")?.1.trim())?;
+            for row in &mut rows {
+                let text = &mut row.words[0].text;
+                *text = text
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .replace("&amp;", "&");
+            }
+            rows
+        }
         _ => {
             let mut rows = vec![];
             for row in raw.lines().map(str::trim).filter(|v| !v.is_empty()) {
@@ -263,7 +287,7 @@ pub fn parse(raw: &str) -> Result<Document> {
                 }
                 match format {
                     "TXT" => rows.push(single(row, None, None)),
-                    "QRC" | "YRC" => rows.push(karaoke(row, format == "YRC")?),
+                    "QRC" | "YRC" | "LYS" => rows.push(karaoke(row, format == "YRC")?),
                     _ => rows.extend(timed(row)?),
                 }
             }
@@ -311,6 +335,17 @@ fn paragraph(line: &Line, start: u64, end: u64, body: &str) -> String {
         clock(end)
     )
 }
+fn ass_clock(t: u64) -> String {
+    let cs = (t + 5) / 10;
+    format!(
+        "{}:{:02}:{:02}.{:02}",
+        cs / 360000,
+        cs / 6000 % 60,
+        cs / 100 % 60,
+        cs % 100
+    )
+}
+
 pub fn render(lines: &[Line], target: &str) -> Result<String> {
     ensure!(
         !lines.is_empty() && lines.iter().all(|l| !l.words.is_empty()),
@@ -338,12 +373,37 @@ pub fn render(lines: &[Line], target: &str) -> Result<String> {
             .or(next.filter(|t| *t > last_start))
             .unwrap_or(last_start.saturating_add(3000));
         ensure!(end > start && end <= 604800000, "请检查起止时间");
-        if target == "SRT" {
+        if matches!(target, "SRT" | "WebVTT" | "ASS" | "SSA") {
             let mut rows = vec![text];
             for s in [&line.translation, &line.roman] {
                 if !s.is_empty() {
                     rows.push(s.clone())
                 }
+            }
+            if target == "WebVTT" {
+                out.push(format!(
+                    "{} --> {}\n{}\n",
+                    clock(start),
+                    clock(end),
+                    escape(&rows.join("\n"))
+                ));
+                continue;
+            }
+            if matches!(target, "ASS" | "SSA") {
+                let layer = if target == "ASS" { "0" } else { "Marked=0" };
+                let value = rows
+                    .join("\n")
+                    .replace('\r', "")
+                    .replace('\\', "＼")
+                    .replace('{', "｛")
+                    .replace('}', "｝")
+                    .replace('\n', "\\N");
+                out.push(format!(
+                    "Dialogue: {layer},{},{},Default,,0,0,0,,{value}",
+                    ass_clock(start),
+                    ass_clock(end.max(start + 10))
+                ));
+                continue;
             }
             out.push(format!(
                 "{}\n{} --> {}\n{}\n",
@@ -384,11 +444,15 @@ pub fn render(lines: &[Line], target: &str) -> Result<String> {
                 "SPL" => format!("[{}]{value}", stamp(a)),
                 "Enhanced LRC" => format!("<{}>{value}", stamp(a)),
                 "YRC" => format!("({a},{},0){value}", b - a),
-                "QRC" => format!("{value}({a},{})", b - a),
+                "QRC" | "LYS" => format!("{value}({a},{})", b - a),
                 _ => bail!("未知格式"),
             });
         }
         out.push(match target {
+            "LYS" => format!(
+                "[{}]{body}",
+                4 + 3 * u8::from(line.bg) + u8::from(line.duet)
+            ),
             "TTML" => paragraph(line, start, end, &body),
             "SPL" => format!("{body}[{}]", stamp(end)),
             "Enhanced LRC" => format!("[{}]{body}<{}>", stamp(start), stamp(end)),
@@ -396,6 +460,27 @@ pub fn render(lines: &[Line], target: &str) -> Result<String> {
         });
     }
     let body = out.join("\n");
+    if target == "WebVTT" {
+        return Ok(format!("WEBVTT\n\n{body}"));
+    }
+    if matches!(target, "ASS" | "SSA") {
+        let (version, layer, styles) = if target == "ASS" {
+            (
+                "v4.00+",
+                "Layer",
+                "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,12,1",
+            )
+        } else {
+            (
+                "v4.00",
+                "Marked",
+                "[V4 Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding\nStyle: Default,Arial,20,16777215,255,0,0,0,0,1,2,0,2,10,10,12,0,1",
+            )
+        };
+        return Ok(format!(
+            "[Script Info]\nScriptType: {version}\n\n{styles}\n\n[Events]\nFormat: {layer}, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n{body}"
+        ));
+    }
     if target != "TTML" {
         return Ok(body);
     }
@@ -413,6 +498,10 @@ pub fn extension(format: &str) -> &'static str {
         "TTML" => "ttml",
         "TXT" => "txt",
         "SRT" => "srt",
+        "WebVTT" => "vtt",
+        "ASS" => "ass",
+        "SSA" => "ssa",
+        "LYS" => "lys",
         "QRC" => "qrc",
         "YRC" => "yrc",
         "SPL" => "spl",

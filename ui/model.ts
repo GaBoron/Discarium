@@ -62,8 +62,8 @@ export const api = {
     invoke<string>("fetch_lyrics", { id, source }),
   cover: (url: string) => invoke<string>("fetch_cover", { url }),
   pick: (image: boolean) => invoke<string | null>("import_file", { image }),
-  export: (image: boolean, value: string) =>
-    invoke<boolean>("export_file", { image, value }),
+  export: (image: boolean, value: string, format?: string) =>
+    invoke<boolean>("export_file", { image, value, format }),
 };
 export const file = (path: string) => path.split(/[\\/]/).pop()!;
 export const title = (t: Track) =>

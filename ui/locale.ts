@@ -1,5 +1,8 @@
 const english: Record<string, string> = {
   "曲库忙，请重启": "Library busy. Restart the app.",
+  导出歌词: "Export lyrics",
+  "保留逐字时间和声部，不含翻译和音译。":
+    "Keeps syllable timing and voices without translation or romanization.",
   未知标签: "Unknown tag",
   没有上级文件夹: "No parent folder",
   无封面: "No artwork",

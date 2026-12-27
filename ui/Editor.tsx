@@ -1,4 +1,5 @@
 import { text as tr, message } from "./locale";
+import { ConvertLyrics } from "./ConvertLyrics";
 import { LyricCode } from "./LyricCode";
 import { useState } from "react";
 import {
@@ -52,10 +53,10 @@ export function Editor({
       report(message(e));
     }
   }
-  async function output(image: boolean) {
+  const [exporting, setExporting] = useState(false);
+  async function outputCover() {
     try {
-      if (await api.export(image, image ? draft.cover : draft.fields.lyrics))
-        report(tr("已导出"));
+      if (await api.export(true, draft.cover)) report(tr("已导出"));
     } catch (e) {
       report(message(e));
     }
@@ -159,7 +160,7 @@ export function Editor({
                     </button>
                     <button
                       disabled={!draft.fields.lyrics}
-                      onClick={() => output(false)}
+                      onClick={() => setExporting(true)}
                     >
                       <Download />
                       {tr("导出")}
@@ -179,10 +180,7 @@ export function Editor({
                       <ImagePlus />
                       {draft.cover ? tr("更换封面") : tr("添加封面")}
                     </button>
-                    <button
-                      disabled={!draft.cover}
-                      onClick={() => output(true)}
-                    >
+                    <button disabled={!draft.cover} onClick={outputCover}>
                       <Download />
                       {tr("导出原图")}
                     </button>
@@ -200,6 +198,12 @@ export function Editor({
           </AnimatePresence>
         </div>
       </div>
+      {exporting && (
+        <ConvertLyrics
+          value={draft.fields.lyrics}
+          close={() => setExporting(false)}
+        />
+      )}
       <footer>
         {tab === 0 && (
           <button className="pale" onClick={() => lookup()}>

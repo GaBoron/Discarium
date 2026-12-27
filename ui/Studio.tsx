@@ -31,6 +31,7 @@ import {
 } from "./score";
 import { clock } from "./lrc";
 import { Sheet } from "./parts";
+import { ConvertLyrics } from "./ConvertLyrics";
 import { Transport } from "./Transport";
 import "./studio.css";
 
@@ -107,13 +108,13 @@ export function Studio({
   useEffect(() => {
     void read(track.fields.lyrics || "", true);
   }, [track.path]);
-  async function output(save: boolean) {
+  const [exporting, setExporting] = useState(false);
+  async function output() {
     if (missing !== -1) return report(tr("存在未打点的行"));
     lock(true);
     try {
       const value = await renderLyrics(lines, "TTML");
-      if (save) await api.export(false, value);
-      else apply(value);
+      apply(value);
     } catch (e) {
       report(message(e));
     } finally {
@@ -183,15 +184,11 @@ export function Studio({
         <button
           disabled={busy || !cue}
           aria-label={tr("导出")}
-          onClick={() => output(true)}
+          onClick={() => setExporting(true)}
         >
           <Download />
         </button>
-        <button
-          className="primary"
-          disabled={busy || !cue}
-          onClick={() => output(false)}
-        >
+        <button className="primary" disabled={busy || !cue} onClick={output}>
           <Check />
           {tr("应用 TTML 到草稿")}
         </button>
@@ -406,6 +403,12 @@ export function Studio({
           />
         </section>
       </div>
+      {exporting && (
+        <ConvertLyrics
+          score={{ format: tr("制作歌词"), lines }}
+          close={() => setExporting(false)}
+        />
+      )}
       {input !== undefined && (
         <Sheet
           title={tr("导入文本")}
