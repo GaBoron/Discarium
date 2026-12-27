@@ -147,3 +147,73 @@ fn pause_stops_backoff() -> anyhow::Result<()> {
     assert_eq!(pool.store()?.job(id)?.counts["pending"], 8);
     Ok(())
 }
+struct Fake;
+impl Provider for Fake {
+    fn current(&self, s: &Song) -> bool {
+        s.stamp == "v1"
+    }
+    fn interval(&self, _: &str) -> Duration {
+        Duration::ZERO
+    }
+    fn search(&self, _: &str, q: &str) -> Response<Vec<Candidate>> {
+        let mut title = q.split_whitespace().next().unwrap().to_string();
+        if title == "demo" {
+            title.push_str(" (live)")
+        }
+        if title == "bad" {
+            return Err(Failure::Invalid);
+        }
+        Ok(vec![Candidate {
+            seconds: 120,
+            fields: [
+                ("title".into(), title),
+                ("artist".into(), "B / A".into()),
+                ("album".into(), "New".into()),
+            ]
+            .into(),
+            id: Some("123".into()),
+            image: "fake".into(),
+            ..Default::default()
+        }])
+    }
+    fn lyrics(&self, _: &Candidate) -> Response<String> {
+        Ok("[00:01.00]Synthetic line".into())
+    }
+    fn render(&self, s: &str, _: &Options) -> Response<String> {
+        Ok(s.into())
+    }
+    fn cover(&self, _: &Candidate) -> Response<String> {
+        Err(Failure::Unavailable)
+    }
+}
+#[test]
+fn drafts_are_read_only_and_recording_first() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let pool = Pool::new(Store::open(dir.path())?, Matcher(Fake))?;
+    let mut input = songs(4);
+    for (s, title) in input.iter_mut().zip(["studio", "demo", "bad", "gone"]) {
+        s.fields.insert("title".into(), title.into());
+        s.fields.insert("artist".into(), "A / B".into());
+        s.seconds = 120;
+    }
+    input[0].fields.insert("lyrics".into(), "Keep".into());
+    input[3].stamp = "changed".into();
+    let mut o = options();
+    o.fields.extend(["lyrics".into(), "cover".into()]);
+    let id = pool.store()?.create(o, input)?;
+    pool.control(id, Action::Start)?;
+    wait_for(|| pool.store().unwrap().job(id).unwrap().state == "completed");
+    let rows = pool.store()?.page(id, 0, 10)?;
+    assert_eq!(
+        rows.iter().map(|r| r.state.as_str()).collect::<Vec<_>>(),
+        ["review", "ambiguous", "permanent", "expired"]
+    );
+    let result = rows[0].result.as_ref().unwrap();
+    assert_eq!(result["changes"], json!({"album":"New"}));
+    assert_eq!(result["errors"][0][1], "cover");
+    assert_eq!(rows[1].result.as_ref().unwrap()["changes"], json!({}));
+    pool.control(id, Action::Retry(3))?;
+    wait_for(|| pool.store().unwrap().job(id).unwrap().state == "completed");
+    assert_eq!(pool.store()?.job(id)?.counts["permanent"], 1);
+    Ok(())
+}
