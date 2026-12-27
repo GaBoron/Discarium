@@ -21,6 +21,7 @@ import { spring, Sheet } from "./parts";
 import { Sidebar } from "./Sidebar";
 import { Editor } from "./Editor";
 import { Lookup } from "./Lookup";
+import { LyricTiming } from "./LyricTiming";
 import { Batch } from "./Batch";
 import "./style.css";
 import { focusCover } from "./coverMotion";
@@ -240,6 +241,10 @@ function App() {
                   show("save");
                 }}
                 undo={() => update(track)}
+                makeLyrics={() => {
+                  ++serial.current;
+                  show("timing");
+                }}
                 lookup={(lyrics) => {
                   ++serial.current;
                   show(lyrics ? "lyrics" : "lookup");
@@ -358,6 +363,16 @@ function App() {
               key={panel}
               draft={draft}
               apply={update}
+              close={() => show("")}
+            />
+          )}
+          {panel === "timing" && draft && (
+            <LyricTiming
+              key={panel}
+              track={draft}
+              change={(lyrics) =>
+                update({ ...draft, fields: { ...draft.fields, lyrics } })
+              }
               close={() => show("")}
             />
           )}

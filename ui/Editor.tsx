@@ -19,6 +19,7 @@ export function Editor({
   save,
   undo,
   lookup,
+  makeLyrics,
   report,
   dir,
 }: {
@@ -27,6 +28,7 @@ export function Editor({
   dirty: boolean;
   save: () => void;
   undo: () => void;
+  makeLyrics: () => void;
   lookup: (lyrics?: boolean) => void;
   report: (s: string) => void;
   dir: number;
@@ -139,6 +141,10 @@ export function Editor({
                     <button onClick={() => lookup(true)}>
                       <Search />
                       搜索歌词
+                    </button>
+                    <button onClick={makeLyrics}>
+                      <PenLine />
+                      制作歌词
                     </button>
                     <button onClick={() => pick(false)}>
                       <FileUp />

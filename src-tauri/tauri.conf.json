@@ -21,7 +21,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: https://*.mzstatic.com https://*.music.126.net; style-src 'self' 'unsafe-inline'",
+      "assetProtocol": { "enable": true, "scope": [] },
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; media-src 'self' asset: http://asset.localhost; img-src 'self' data: https://*.mzstatic.com https://*.music.126.net; style-src 'self' 'unsafe-inline'",
       "capabilities": [
         {
           "identifier": "desktop",

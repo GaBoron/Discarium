@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 export const names: Record<string, string> = {
   title: "歌曲名",
   artist: "歌手",
@@ -53,6 +53,10 @@ export const api = {
     }),
   search: (query: string, source: string) =>
     invoke<Candidate[]>("search", { query, source }),
+  preview: async (path: string) => {
+    await invoke<void>("allow_preview", { path });
+    return convertFileSrc(path);
+  },
   lyrics: (id: number) => invoke<string>("fetch_lyrics", { id }),
   cover: (url: string) => invoke<string>("fetch_cover", { url }),
   pick: (image: boolean) => invoke<string | null>("import_file", { image }),

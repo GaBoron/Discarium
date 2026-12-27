@@ -32,3 +32,21 @@ test("display fallback never becomes a tag without an edit", () => {
     album: "潮汐",
   });
 });
+
+import { clock, lyricRows, markLine } from "../ui/lrc.ts";
+
+test("LRC cues round across minute boundaries and preserve metadata and repeated tags", () => {
+  assert.equal(clock(59.999), "01:00.00");
+  assert.equal(clock(6000.02), "100:00.02");
+  const text = "[ar:甲]\r\n\r\n第一行\r\n[00:02.123][00:09]第二行\r\n";
+  const rows = lyricRows(text);
+  assert.deepEqual(
+    rows.map((row) => row.index),
+    [2, 3],
+  );
+  const first = markLine(text, rows[0].index, 0);
+  assert.equal(
+    markLine(first, rows[1].index, 3.25),
+    "[ar:甲]\r\n\r\n[00:00.00]第一行\r\n[00:03.25][00:09]第二行\r\n",
+  );
+});

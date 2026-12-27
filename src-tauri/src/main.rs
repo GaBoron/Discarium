@@ -62,6 +62,24 @@ async fn open_track(state: tauri::State<'_, Shared>, path: PathBuf) -> Result<Tr
     .await
 }
 #[tauri::command]
+async fn allow_preview(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Shared>,
+    path: PathBuf,
+) -> Result<(), String> {
+    use tauri::Manager;
+    let shared = state.inner().clone();
+    work(move || {
+        shared
+            .lock()
+            .map_err(|_| anyhow::anyhow!("曲库忙"))?
+            .check(&path)?;
+        app.asset_protocol_scope().allow_file(path)?;
+        Ok(())
+    })
+    .await
+}
+#[tauri::command]
 async fn save(
     state: tauri::State<'_, Shared>,
     path: PathBuf,
@@ -155,6 +173,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             scan,
             open_track,
+            allow_preview,
             save,
             search,
             fetch_cover,

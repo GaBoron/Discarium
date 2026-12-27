@@ -827,3 +827,47 @@ body:has(> .cover-flight) .sleeve {
 .lyrics .line {
   flex-wrap: wrap;
 }
+
+.transport {
+  margin: 18px 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.transport input {
+  flex: 1;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+.transport input:focus-visible {
+  outline: 2px solid var(--blue);
+}
+.timing-text {
+  flex: 1;
+  max-height: none;
+  field-sizing: fixed;
+  line-height: 2;
+  margin-bottom: 14px;
+}
+.cues {
+  margin-top: 10px;
+}
+.cues button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  padding: 11px;
+}
+.cues small {
+  flex: none;
+  width: 84px;
+  font-variant-numeric: tabular-nums;
+}
+.cues [aria-pressed="true"],
+.cues [aria-pressed="true"]:hover:not(:disabled) {
+  background: #edf3ff;
+  color: var(--blue);
+}
+.cues [aria-pressed="true"] small {
+  color: inherit;
+}
