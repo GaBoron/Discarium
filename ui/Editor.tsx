@@ -20,6 +20,7 @@ export function Editor({
   undo,
   lookup,
   makeLyrics,
+  studio,
   report,
 }: {
   draft: Track;
@@ -28,6 +29,7 @@ export function Editor({
   save: () => void;
   undo: () => void;
   makeLyrics: () => void;
+  studio: () => void;
   lookup: (lyrics?: boolean) => void;
   report: (s: string) => void;
 }) {
@@ -133,10 +135,11 @@ export function Editor({
                       <Search />
                       搜索歌词
                     </button>
-                    <button onClick={makeLyrics}>
+                    <button onClick={studio}>
                       <PenLine />
                       制作歌词
                     </button>
+                    <button onClick={makeLyrics}>逐行打点</button>
                     <button onClick={() => pick(false)}>
                       <FileUp />
                       导入文本

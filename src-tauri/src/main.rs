@@ -144,7 +144,12 @@ async fn export_file(value: String, image: bool) -> Result<bool, String> {
             };
             (format!("cover.{ext}"), STANDARD.decode(data)?)
         } else {
-            ("lyrics.lrc".into(), value.into_bytes())
+            let name = if value.trim_start().starts_with('<') && value.contains("<tt") {
+                "lyrics.ttml"
+            } else {
+                "lyrics.lrc"
+            };
+            (name.into(), value.into_bytes())
         };
         let Some(p) = rfd::FileDialog::new().set_file_name(name).save_file() else {
             return Ok(false);

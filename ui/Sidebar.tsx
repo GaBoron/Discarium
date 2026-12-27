@@ -11,6 +11,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Cover } from "./parts";
 import { title, duration, filter, type Track } from "./model";
 export function Sidebar({
+  hidden,
   tracks,
   current,
   open,
@@ -18,6 +19,7 @@ export function Sidebar({
   busy,
   batch,
 }: {
+  hidden: boolean;
   tracks: Track[];
   current?: Track;
   open: (t: Track, row: HTMLElement) => void;
@@ -40,7 +42,7 @@ export function Sidebar({
   const labels = ["全部歌曲", "缺少基础标签", "缺少封面", "缺少歌词"];
   const selected = tracks.filter((t) => marks.includes(t.path));
   return (
-    <aside className="column">
+    <aside className="column" inert={hidden}>
       <header data-tauri-drag-region>
         <h2>我的音乐</h2>
         <div className="grow" data-tauri-drag-region />

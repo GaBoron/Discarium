@@ -1,0 +1,25 @@
+.studio {
+  position: fixed;
+  inset: 0;
+  background: var(--surface, white);
+  z-index: 10;
+}
+.studio header {
+  padding: 0 0 0 12px;
+  box-shadow: 0 1px 8px #0001;
+  z-index: 1;
+}
+.studio iframe {
+  border: 0;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+}
+.studio header button {
+  flex-shrink: 0;
+}
+.studio .error {
+  overflow-wrap: anywhere;
+  max-height: 72px;
+  overflow: auto;
+}

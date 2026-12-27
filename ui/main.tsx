@@ -4,6 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   LibraryBig,
+  AudioWaveform,
   FolderOpen,
   Settings2,
   Minus,
@@ -21,6 +22,7 @@ import { spring, Sheet } from "./parts";
 import { Sidebar } from "./Sidebar";
 import { Editor } from "./Editor";
 import { Lookup } from "./Lookup";
+import { Studio } from "./Studio";
 import { LyricTiming } from "./LyricTiming";
 import { Batch } from "./Batch";
 import "./style.css";
@@ -52,8 +54,14 @@ function App() {
   const answer = useRef<(ok: boolean) => void>(undefined);
   function discard(exiting = false) {
     if (answer.current) return false;
-    if (!dirty) return true;
-    ask(exiting ? "放弃未保存的修改并退出？" : "放弃这首歌尚未保存的修改？");
+    if (!dirty && panel !== "studio") return true;
+    ask(
+      !exiting && panel === "studio"
+        ? "离开制作页并放弃未应用的编辑？"
+        : exiting
+          ? "放弃未保存的修改并退出？"
+          : "放弃这首歌尚未保存的修改？",
+    );
     return new Promise<boolean>((resolve) => {
       answer.current = resolve;
     });
@@ -77,7 +85,7 @@ function App() {
     const unlisten = win.onCloseRequested((e) => {
       const v = active.current;
       if (v.writing || v.panel === "batch") return e.preventDefault();
-      if (v.dirty) {
+      if (v.dirty || v.panel === "studio") {
         e.preventDefault();
         Promise.resolve(v.discard(true)).then((ok) => {
           if (ok) quitting.current = true;
@@ -95,6 +103,10 @@ function App() {
       return () => clearTimeout(timer);
     }
   }, [notice]);
+  function launchStudio() {
+    ++serial.current;
+    show("studio");
+  }
   async function open(t: Track, force = false, row?: HTMLElement) {
     if (
       !force &&
@@ -162,7 +174,7 @@ function App() {
   return (
     <MotionConfig transition={spring} reducedMotion="user">
       <motion.main initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-        <div className="rail" data-tauri-drag-region>
+        <div className="rail" inert={panel === "studio"} data-tauri-drag-region>
           <div className="logo" title="Discarium">
             <Disc3 />
           </div>
@@ -173,6 +185,13 @@ function App() {
           >
             <LibraryBig />
           </button>
+          <button
+            title="制作歌词"
+            disabled={!draft || busy || writing}
+            onClick={launchStudio}
+          >
+            <AudioWaveform />
+          </button>
           <button title="音乐文件夹" onClick={() => show("folders")}>
             <FolderOpen />
           </button>
@@ -182,6 +201,7 @@ function App() {
           </button>
         </div>
         <Sidebar
+          hidden={panel === "studio"}
           tracks={lib.tracks}
           current={track}
           busy={busy}
@@ -196,7 +216,7 @@ function App() {
             }
           }}
         />
-        <article className="column">
+        <article className="column" inert={panel === "studio"}>
           <header data-tauri-drag-region>
             <AudioLines />
             <b>Discarium</b>
@@ -236,6 +256,7 @@ function App() {
                   show("save");
                 }}
                 undo={() => update(track)}
+                studio={launchStudio}
                 makeLyrics={() => {
                   ++serial.current;
                   show("timing");
@@ -359,6 +380,19 @@ function App() {
               draft={draft}
               apply={update}
               close={() => show("")}
+            />
+          )}
+          {panel === "studio" && draft && (
+            <Studio
+              key="studio"
+              track={draft}
+              back={async () => {
+                if (await discard()) show("");
+              }}
+              apply={(lyrics) => {
+                update({ ...draft, fields: { ...draft.fields, lyrics } });
+                show("");
+              }}
             />
           )}
           {panel === "timing" && draft && (

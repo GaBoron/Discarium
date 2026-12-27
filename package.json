@@ -2,17 +2,21 @@
   "name": "discarium",
   "private": true,
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "studio": "vite build --config studio.config.mjs",
+    "build": "tsc --noEmit && vite build && npm run studio -- --mode package",
     "dev": "tauri dev",
     "package": "tauri build",
     "check": "prettier --check ui"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
+    "amll-ttml-tool": "file:vendor/studio",
     "lucide-react": "^1.96.0",
     "motion": "^15.0.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "vite-plugin-i18next-loader": "^4.1.0",
+    "vite-plugin-wasm": "^3.6.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

@@ -4,7 +4,7 @@
   "build": {
     "frontendDist": "../dist",
     "beforeBuildCommand": "npm run build",
-    "beforeDevCommand": "npx vite --port 1420 --strictPort",
+    "beforeDevCommand": "npm run studio && npx vite --port 1420 --strictPort",
     "devUrl": "http://localhost:1420"
   },
   "app": {
@@ -21,8 +21,9 @@
       }
     ],
     "security": {
+      "headers": {"Cross-Origin-Opener-Policy":"same-origin","Cross-Origin-Embedder-Policy":"credentialless"},
       "assetProtocol": { "enable": true, "scope": [] },
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; media-src 'self' asset: http://asset.localhost; img-src 'self' data: https://*.mzstatic.com https://*.music.126.net; style-src 'self' 'unsafe-inline'",
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: ipc: http://ipc.localhost http://asset.localhost https://lrclib.net; media-src 'self' blob: data: asset: http://asset.localhost; img-src 'self' blob: data: https://*.mzstatic.com https://*.music.126.net; style-src 'self' 'unsafe-inline'",
       "capabilities": [
         {
           "identifier": "desktop",
