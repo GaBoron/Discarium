@@ -1,3 +1,5 @@
+#[path = "../src-tauri/src/catalogs.rs"]
+mod catalogs;
 #[path = "../src-tauri/src/library.rs"]
 mod library;
 #[path = "../src-tauri/src/online.rs"]
@@ -125,4 +127,29 @@ fn lyric_response() {
     ] {
         assert!(online::extract_lyrics(&invalid).is_err());
     }
+}
+
+#[test]
+fn catalog_formats() -> anyhow::Result<()> {
+    use serde_json::json;
+    let k = catalogs::parse_search(
+        r#"{'abslist':[{'MUSICRID':'MUSIC_99','SONGNAME':'Test','DURATION':'65'}]}"#,
+        "酷我音乐",
+    )?;
+    assert_eq!(k[0].id, Some(99));
+    assert_eq!(k[0].seconds, 65);
+    let rows = json!({"data":{"lrclist":[{"time":"59.999","lineLyric":"测试"},{"time":-2,"lineLyric":"无效"}]}});
+    assert_eq!(catalogs::parse_lyrics(&rows, "酷我音乐")?, "[01:00.00]测试");
+    assert_eq!(
+        catalogs::parse_lyrics(&json!({"syncedLyrics":"","plainLyrics":"测试"}), "LRCLIB")?,
+        "测试"
+    );
+    assert!(catalogs::parse_lyrics(&json!({}), "LRCLIB").is_err());
+    let mb = catalogs::parse_search(
+        r#"{"recordings":[{"title":"A","length":5200,"artist-credit":[{"name":"B"}]}]}"#,
+        "MusicBrainz",
+    )?;
+    assert_eq!(mb[0].fields["artist"], "B");
+    assert_eq!(mb[0].seconds, 5);
+    Ok(())
 }

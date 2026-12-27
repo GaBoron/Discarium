@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod catalogs;
 mod library;
 mod online;
 mod tags;
@@ -100,8 +101,15 @@ async fn search(query: String, source: String) -> Result<Vec<online::Candidate>,
     work(move || online::search(&query, &source)).await
 }
 #[tauri::command]
-async fn fetch_lyrics(id: u64) -> Result<String, String> {
-    work(move || online::lyrics(id)).await
+async fn fetch_lyrics(id: u64, source: String) -> Result<String, String> {
+    work(move || {
+        if source == "网易云音乐" {
+            online::lyrics(id)
+        } else {
+            catalogs::lyrics(id, &source)
+        }
+    })
+    .await
 }
 #[tauri::command]
 async fn fetch_cover(url: String) -> Result<String, String> {

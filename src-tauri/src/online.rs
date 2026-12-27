@@ -7,25 +7,31 @@ use std::{io::Read, time::Duration};
 
 #[derive(Serialize)]
 pub struct Candidate {
-    id: Option<u64>,
-    fields: Fields,
-    image: String,
-    seconds: u64,
+    pub id: Option<u64>,
+    pub fields: Fields,
+    pub image: String,
+    pub seconds: u64,
 }
-fn client() -> Result<Client> {
+pub(crate) fn client() -> Result<Client> {
     Ok(Client::builder()
         .timeout(Duration::from_secs(14))
         .user_agent("Discarium/0.1 (https://github.com/GaBoron/Discarium)")
         .redirect(reqwest::redirect::Policy::none())
         .build()?)
 }
-fn text(v: &Value) -> String {
+pub(crate) fn text(v: &Value) -> String {
     v.as_str()
         .map(str::to_owned)
         .or_else(|| v.as_u64().map(|n| n.to_string()))
         .unwrap_or_default()
 }
 pub fn search(query: &str, source: &str) -> Result<Vec<Candidate>> {
+    if !matches!(
+        source,
+        "网易云音乐" | "Apple Music · 香港" | "Apple Music · 美国" | "Apple Music · 日本"
+    ) {
+        return crate::catalogs::search(query, source);
+    }
     let client = client()?;
     let mut list = vec![];
     if source == "网易云音乐" {
@@ -80,6 +86,8 @@ pub fn search(query: &str, source: &str) -> Result<Vec<Candidate>> {
                     "country",
                     if source == "Apple Music · 香港" {
                         "hk"
+                    } else if source == "Apple Music · 日本" {
+                        "jp"
                     } else {
                         "us"
                     },

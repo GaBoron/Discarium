@@ -57,7 +57,8 @@ export const api = {
     await invoke<void>("allow_preview", { path });
     return convertFileSrc(path);
   },
-  lyrics: (id: number) => invoke<string>("fetch_lyrics", { id }),
+  lyrics: (id: number, source: string) =>
+    invoke<string>("fetch_lyrics", { id, source }),
   cover: (url: string) => invoke<string>("fetch_cover", { url }),
   pick: (image: boolean) => invoke<string | null>("import_file", { image }),
   export: (image: boolean, value: string) =>

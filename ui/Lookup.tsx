@@ -12,6 +12,15 @@ import {
   type Candidate,
 } from "./model";
 import { Cover, Sheet } from "./parts";
+const lyricSources = ["网易云音乐", "酷我音乐", "LRCLIB"];
+const metadataSources = [
+  ...lyricSources,
+  "MusicBrainz",
+  "Apple Music · 香港",
+  "Apple Music · 美国",
+  "Apple Music · 日本",
+];
+type Match = Candidate & { source: string };
 export function Lookup({
   lyrics,
   draft,
@@ -26,8 +35,9 @@ export function Lookup({
   const [query, setQuery] = useState(
     [title(draft), draft.fields.artist].filter(Boolean).join(" "),
   );
-  const [source, setSource] = useState("网易云音乐");
-  const [results, setResults] = useState<Candidate[]>();
+  const sources = lyrics ? lyricSources : metadataSources;
+  const [source, setSource] = useState(sources[0]);
+  const [results, setResults] = useState<Match[]>();
   const [candidate, setCandidate] = useState<Candidate>();
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -37,20 +47,37 @@ export function Lookup({
     setBusy(true);
     setError("");
     setResults(undefined);
-    try {
-      setResults(await api.search(query.trim(), source));
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
+    const targets = source === "全部来源" ? sources : [source];
+    const groups = await Promise.allSettled(
+      targets.map(async (provider) =>
+        (await api.search(query.trim(), provider)).map((c) => ({
+          ...c,
+          source: provider,
+        })),
+      ),
+    );
+    const matches: Match[] = [];
+    const failures: string[] = [];
+    groups.forEach((result, index) => {
+      if (result.status === "fulfilled") matches.push(...result.value);
+      else failures.push(targets[index] + " · " + String(result.reason));
+    });
+    if (targets.length > 1)
+      matches.sort(
+        (a, b) =>
+          Math.abs(a.seconds - draft.seconds) -
+          Math.abs(b.seconds - draft.seconds),
+      );
+    setResults(matches);
+    setError(failures.join(" / "));
+    setBusy(false);
   }
-  async function preview(c: Candidate) {
+  async function preview(c: Match) {
     if (!c.id) return setError("此版本缺少曲目编号");
     setBusy(true);
     setError("");
     try {
-      const value = await api.lyrics(c.id);
+      const value = await api.lyrics(c.id, c.source);
       setCandidate({ ...c, fields: { ...c.fields, lyrics: value } });
     } catch (e) {
       setError(String(e));
@@ -96,7 +123,7 @@ export function Lookup({
   }
   return (
     <Sheet
-      title={lyrics ? "搜索歌词 · 网易云音乐" : "在线匹配"}
+      title={lyrics ? "搜索歌词" : "在线匹配"}
       close={() => {
         if (!busy) close();
       }}
@@ -124,22 +151,16 @@ export function Lookup({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              {!lyrics && (
-                <Picker
-                  label="匹配平台"
-                  disabled={busy}
-                  value={source}
-                  onChange={(s) => {
-                    setResults(undefined);
-                    setSource(s);
-                  }}
-                  options={[
-                    "网易云音乐",
-                    "Apple Music · 香港",
-                    "Apple Music · 美国",
-                  ]}
-                />
-              )}
+              <Picker
+                label="匹配平台"
+                disabled={busy}
+                value={source}
+                onChange={(s) => {
+                  setResults(undefined);
+                  setSource(s);
+                }}
+                options={["全部来源", ...sources]}
+              />
               <button className="primary" disabled={busy}>
                 <Search />
                 搜索
@@ -150,7 +171,7 @@ export function Lookup({
                 <p>
                   {busy
                     ? "正在搜索…"
-                    : "输入歌名、歌手或专辑名。仅在点击搜索后向所选平台发送关键词。"}
+                    : "输入歌名、歌手或专辑名。点击搜索后向所选平台发送关键词，全部来源会同时查询所有列出的平台。"}
                 </p>
               ) : !results.length ? (
                 <p>未找到匹配曲目，请更换关键词或平台</p>
@@ -169,7 +190,7 @@ export function Lookup({
                     <span className="grow">
                       <b>{c.fields.title}</b>
                       <small>
-                        {c.fields.artist} · {c.fields.album}
+                        {c.source} · {c.fields.artist} · {c.fields.album}
                       </small>
                     </span>
                     <small>{duration(c.seconds)}</small>
@@ -296,7 +317,7 @@ export function Lookup({
           </motion.div>
         )}
       </AnimatePresence>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error lookup-error">{error}</p>}
     </Sheet>
   );
 }
