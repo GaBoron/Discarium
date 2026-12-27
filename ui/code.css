@@ -1,0 +1,53 @@
+.lyric-code {
+  --syntax-time: #145dbe;
+  --syntax-mark: #913b9c;
+  --syntax-value: #08705b;
+  flex: 1;
+  min-height: 110px;
+  overflow: hidden;
+  margin: 9px 0 14px;
+  border-radius: 11px;
+  background: var(--soft);
+  user-select: text;
+}
+.lyric-code .cm-editor {
+  height: 100%;
+}
+.lyric-code .cm-editor.cm-focused {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+  border-radius: inherit;
+}
+.lyric-code .cm-scroller {
+  font:
+    14px/1.85 Consolas,
+    "Microsoft YaHei UI",
+    monospace;
+  scrollbar-width: thin;
+}
+.lyric-code .cm-content {
+  padding: 12px 0;
+  caret-color: var(--blue);
+}
+.lyric-code .cm-line {
+  padding: 0 12px;
+}
+.lyric-code .cm-gutters {
+  padding-inline: 6px;
+  border-right: 1px solid var(--line);
+  color: var(--grey);
+  background: transparent;
+}
+.lyric-code .cm-activeLine {
+  background: #2463f610;
+}
+.lyric-code .cm-panels {
+  background: var(--soft);
+  color: inherit;
+}
+.lyric-code .cm-panel button {
+  display: inline-flex;
+}
+.lyric-code .cm-textfield {
+  background: var(--surface, white);
+}

@@ -1,3 +1,4 @@
+import { LyricCode } from "./LyricCode";
 import { Picker } from "./Picker";
 import { useState } from "react";
 import { Search, ChevronLeft, Check, ArrowDownToLine } from "lucide-react";
@@ -193,9 +194,7 @@ export function Lookup({
                 {candidate.fields.title} · {candidate.fields.artist}
               </b>
             </div>
-            <div className="scroll">
-              <p className="lyric-preview">{candidate.fields.lyrics}</p>
-            </div>
+            <LyricCode value={candidate.fields.lyrics} />
             <footer>
               <small>
                 {draft.fields.lyrics

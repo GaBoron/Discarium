@@ -1,3 +1,4 @@
+import { LyricCode } from "./LyricCode";
 import { useState } from "react";
 import {
   Search,
@@ -152,11 +153,10 @@ export function Editor({
                       导出
                     </button>
                   </div>
-                  <textarea
-                    aria-label="内嵌歌词"
-                    placeholder="粘贴歌词或导入 UTF-8 文件，保留原有时间标签"
+                  <LyricCode
+                    key={draft.path}
                     value={draft.fields.lyrics || ""}
-                    onChange={(e) => change("lyrics", e.target.value)}
+                    change={(v) => change("lyrics", v)}
                   />
                 </div>
               ) : (

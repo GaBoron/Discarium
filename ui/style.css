@@ -571,12 +571,6 @@ form input:focus {
 .lyrics {
   height: 100%;
 }
-.lyrics textarea {
-  flex: 1;
-  line-height: 1.9;
-  max-height: none;
-  field-sizing: fixed;
-}
 .artwork {
   display: flex;
   align-items: center;
@@ -841,11 +835,6 @@ body:has(> .cover-flight) .sleeve {
   visibility: hidden;
 }
 
-.lyric-preview {
-  white-space: pre-wrap;
-  line-height: 2;
-  color: inherit;
-}
 .lyrics .line {
   flex-wrap: wrap;
 }
