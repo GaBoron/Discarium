@@ -435,6 +435,22 @@ fn write_synthetic_wav(
     Ok(())
 }
 
+#[test]
+fn local_recording_evidence_is_read_only() -> anyhow::Result<()> {
+    use lofty::{config::WriteOptions, prelude::*};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("recording.wav");
+    write_synthetic_wav(&path, "Sample", "Example", None)?;
+    let mut audio = lofty::read_from_path(&path)?;
+    let tag = audio.primary_tag_mut().unwrap();
+    assert!(tag.insert_text(ItemKey::Isrc, "USABC2400001".into()));
+    tag.save_to_path(&path, WriteOptions::default())?;
+    let track = tags::read(&path, false)?;
+    assert_eq!(track.external_ids["isrc"], "USABC2400001");
+    assert!(!track.fields.contains_key("isrc"));
+    Ok(())
+}
+
 fn make_cover_png(seed: u8) -> anyhow::Result<Vec<u8>> {
     let mut img = image::RgbImage::new(64, 64);
     for (x, y, pixel) in img.enumerate_pixels_mut() {

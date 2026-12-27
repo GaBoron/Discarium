@@ -1,7 +1,7 @@
 import { text as tr, message } from "./locale";
 import { LyricCode } from "./LyricCode";
 import { Picker } from "./Picker";
-import { useState, useRef, useMemo } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import { Search, ChevronLeft, Check, ArrowDownToLine } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -56,7 +56,6 @@ const PROVIDER_TIMEOUT_MS = 8_000;
 
 const searchLimiter = new ConcurrencyLimiter(SEARCH_CONCURRENCY);
 const lyricCache = new LruCache<string, string>(64);
-const profileCache = new LruCache<string, LyricsQualityProfile>(64);
 
 type Match = Candidate & {
   source: string;
@@ -112,12 +111,18 @@ export function Lookup({
   close: () => void;
 }) {
   const trackTitle = title(draft);
+  // Timeline checks depend on this local track's duration.
+  const profileCache = useMemo(
+    () => new LruCache<string, LyricsQualityProfile>(64),
+    [draft.seconds],
+  );
   const initialQuery = [trackTitle, draft.fields.artist]
     .filter(Boolean)
     .join(" ");
   const trackQuery = useMemo<TrackQuery>(
     () => ({
       title: trackTitle,
+      externalIds: draft.externalIds,
       artists: splitArtists(draft.fields.artist || ""),
       album: draft.fields.album || "",
       albumArtists: splitArtists(draft.fields.albumArtist || ""),
@@ -125,6 +130,7 @@ export function Lookup({
     }),
     [
       trackTitle,
+      draft.externalIds,
       draft.fields.artist,
       draft.fields.album,
       draft.fields.albumArtist,
@@ -150,6 +156,14 @@ export function Lookup({
   const manuallyToggled = useRef<Set<string>>(new Set());
   const [pending, setPending] = useState(0);
   const [failures, setFailures] = useState<string[]>([]);
+
+  useEffect(
+    () => () => {
+      generation.current++;
+      detailGeneration.current++;
+    },
+    [],
+  );
 
   function clearSearch() {
     generation.current++;
@@ -342,7 +356,7 @@ export function Lookup({
           ...draft.fields,
           ...Object.fromEntries(
             Object.entries(candidate.fields).filter(
-              ([k, v]) => selected.includes(k) && Boolean(v),
+              ([k, v]) => selected.includes(k) && Boolean(v.trim()),
             ),
           ),
         },

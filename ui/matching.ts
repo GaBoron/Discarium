@@ -150,7 +150,7 @@ export function versionTokens(value: string): Set<string> {
   const tokens = new Set<string>();
   for (const m of matches) {
     const norm = m.replace(/\s+/g, " ").replace(/\.$/, "").trim();
-    if (!norm) continue;
+    if (!norm || /^(official|lyrics? video|完整版)/.test(norm)) continue;
     if (norm === "live" || norm === "现场" || norm === "现场版") {
       tokens.add("live");
     } else if (norm === "cover" || norm === "翻唱") {
@@ -265,24 +265,34 @@ function normalizeIsrc(raw?: string): string | null {
   return ISRC_REGEX.test(cleaned) ? cleaned : null;
 }
 
-function ownPlatformKeys(source: string): Set<string> {
-  switch (source) {
-    case "网易云音乐":
-      return new Set(["ncmmusicid", "neteaseid", "serviceid"]);
-    case "QQ音乐":
-      return new Set(["qqmusicid", "qqmusicmid", "serviceid"]);
-    case "酷狗音乐":
-      return new Set(["kugouhash", "serviceid"]);
-    case "酷我音乐":
-      return new Set(["kuwoid", "serviceid"]);
-    case "Apple Music / lrc.red":
-    case "Apple Music · 香港":
-    case "Apple Music · 美国":
-    case "Apple Music · 日本":
-      return new Set(["applemusicid", "serviceid"]);
-    default:
-      return new Set(["serviceid"]);
-  }
+const recordingKeys = new Set([
+  "mbrecordingid",
+  "ncmmusicid",
+  "neteaseid",
+  "qqmusicid",
+  "qqmusicmid",
+  "kugouhash",
+  "kuwoid",
+  "applemusicid",
+]);
+
+// Only compare explicitly supplied aliases, never arbitrary version qualifiers.
+function nameSimilarity(left: string, right: string): number {
+  const aliases = (name: string) => [
+    name,
+    ...Array.from(
+      name.matchAll(
+        /[（(](?:aka|also known as|别名|又名)[:：\s]+([^()（）]+)[)）]/gi,
+      ),
+      (m) => m[1],
+    ),
+  ];
+  let best = textSimilarity(left, right);
+  if (best === 1) return best;
+  for (const a of aliases(left).slice(0, 5))
+    for (const b of aliases(right).slice(0, 5))
+      best = Math.max(best, textSimilarity(a, b));
+  return best;
 }
 
 function setsEqual(a: Set<string>, b: Set<string>): boolean {
@@ -301,7 +311,7 @@ export function scoreCandidate(
   const cDurationMs =
     candidate.seconds > 0 ? candidate.seconds * 1000 : undefined;
 
-  const titleScore = textSimilarity(query.title, cTitle);
+  const titleScore = nameSimilarity(query.title, cTitle);
 
   const localAllArtists = Array.from(
     new Map(
@@ -318,7 +328,7 @@ export function scoreCandidate(
     for (const la of localAllArtists) {
       let best = 0;
       for (const ra of cArtists) {
-        const sim = textSimilarity(la, ra);
+        const sim = nameSimilarity(la, ra);
         if (sim > best) best = sim;
         if (sim > strongest) strongest = sim;
       }
@@ -330,7 +340,7 @@ export function scoreCandidate(
     for (const ra of cArtists) {
       let best = 0;
       for (const la of localAllArtists) {
-        const sim = textSimilarity(la, ra);
+        const sim = nameSimilarity(la, ra);
         if (sim > best) best = sim;
       }
       remoteCov += best;
@@ -381,10 +391,15 @@ export function scoreCandidate(
     (localVersions.size > 0 || remoteVersions.size > 0) &&
     !setsEqual(localVersions, remoteVersions);
 
-  let artistConflict = false;
+  let artistConflict =
+    query.artists.length > 0 &&
+    cArtists.length > 0 &&
+    !query.artists.some((local) =>
+      cArtists.some((remote) => nameSimilarity(local, remote) >= 0.72),
+    );
   if (query.artists.length >= 2 && cArtists.length >= 2) {
     artistConflict = query.artists.some(
-      (la) => !cArtists.some((ra) => textSimilarity(la, ra) >= 0.72),
+      (la) => !cArtists.some((ra) => nameSimilarity(la, ra) >= 0.72),
     );
   }
 
@@ -408,20 +423,23 @@ export function scoreCandidate(
 
   let platformIdMatch = false;
   let platformIdConflict = false;
-  const strictKeys = ownPlatformKeys(candidate.source);
   for (const [k, lv] of localIds.entries()) {
-    if (k === "isrc") continue;
+    if (!recordingKeys.has(k)) continue;
     const rv = remoteIds.get(k);
     if (!rv) continue;
     if (lv === rv) {
       platformIdMatch = true;
-    } else if (strictKeys.has(k)) {
+    } else {
       platformIdConflict = true;
     }
   }
 
   const sameRecording =
-    !isrcConflict && !platformIdConflict && (platformIdMatch || isrcMatch);
+    !versionConflict &&
+    !artistConflict &&
+    !isrcConflict &&
+    !platformIdConflict &&
+    (platformIdMatch || isrcMatch);
   const hasConflict =
     versionConflict || artistConflict || isrcConflict || platformIdConflict;
   const score = Math.max(0, raw - (hasConflict ? 0.25 : 0));
@@ -566,9 +584,16 @@ function computeQualityProfile(
   const hasRealLyrics = lineCount > 0 && !isInstrumental;
 
   const timedPrimary = primary.filter((l) => l.startMs !== null);
+  const overrunLimit =
+    trackDurationMs && trackDurationMs > 0
+      ? trackDurationMs + 15_000
+      : Infinity;
+
   const validWordLine = (l: ParsedLine) =>
     l.words.length >= 2 &&
-    l.words.every((w) => w.startMs <= w.endMs) &&
+    l.words.every(
+      (w) => w.startMs < w.endMs && w.startMs >= 0 && w.endMs <= overrunLimit,
+    ) &&
     l.words.every(
       (w, idx) =>
         idx === 0 ||
@@ -579,7 +604,7 @@ function computeQualityProfile(
   const granularity: LyricsGranularity =
     timedPrimary.length === 0
       ? "plain"
-      : wordTimedCount * 10 >= timedPrimary.length * 8
+      : wordTimedCount * 10 >= lineCount * 8
         ? "word"
         : "line";
 
@@ -593,11 +618,6 @@ function computeQualityProfile(
   let prevStart = -1;
   let minStart = Infinity;
   let maxEnd = 0;
-  const overrunLimit =
-    trackDurationMs && trackDurationMs > 0
-      ? trackDurationMs + 15_000
-      : Infinity;
-
   for (const l of primary) {
     if (l.startMs !== null) {
       if (l.startMs < 0 || l.startMs < prevStart || l.startMs > overrunLimit) {

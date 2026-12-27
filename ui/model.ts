@@ -20,6 +20,7 @@ export type CoverState = "none" | "ready" | "unreadable" | "pending";
 export type Track = {
   path: string;
   stamp: string;
+  externalIds?: Record<string, string>;
   fields: Fields;
   cover: string;
   coverState?: CoverState;

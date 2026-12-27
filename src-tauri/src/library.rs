@@ -371,6 +371,7 @@ impl Library {
             path: entry.path.clone(),
             stamp: entry.stamp.clone(),
             fields: entry.fields.clone(),
+            external_ids: Fields::new(),
             cover,
             cover_state,
             seconds: entry.seconds,
@@ -1070,6 +1071,7 @@ impl Library {
         let summary = Track {
             path: saved.path.clone(),
             stamp: saved.stamp.clone(),
+            external_ids: Fields::new(),
             fields,
             cover,
             cover_state,

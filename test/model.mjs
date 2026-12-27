@@ -331,6 +331,25 @@ test("matching engine handles multi-artist, version conflicts, ISRC and recordin
   assert.equal(wrongCollab.artistConflict, true);
   assert.equal(wrongCollab.passesAutomaticGate, false);
 
+  const alias = scoreCandidate(query, {
+    id: "1", source: "MusicBrainz", seconds: 210,
+    fields: { title: "星光 (又名 Starlight)", artist: "甲 (aka Alpha) / Beta" },
+  });
+  assert.equal(alias.confidence, "high");
+  const unrelated = scoreCandidate(query, {
+    id: "8", source: "MusicBrainz", seconds: 210,
+    fields: { title: "Starlight", artist: "Other", album: "Night Sky" },
+    externalIds: query.externalIds,
+  });
+  assert.equal(unrelated.sameRecording, false);
+  assert.equal(unrelated.passesAutomaticGate, false);
+  assert.equal(versionTokens("Starlight (Official Video)").size, 0);
+  const sharedAlbum = scoreCandidate({...query, externalIds: { albumId: "7" }}, {
+    id: "7", source: "MusicBrainz", seconds: 210,
+    fields: {title: "Starlight"}, externalIds: {albumId: "7"},
+  });
+  assert.equal(sharedAlbum.sameRecording, false);
+
   // ISRC conflict hard-rejects even if title/artist match
   const wrongIsrc = scoreCandidate(query, {
     id: "4004",
@@ -420,6 +439,8 @@ test("lyrics quality evaluation distinguishes verified content, timing anomalies
   const brokenLrc = "[00:10.00]Late\n[00:02.00]Out of order\n[05:00.00]Overrun";
   const instrumental = "[00:00.00]纯音乐，请欣赏";
 
+  assert.equal(evaluateLyricsQuality("[0,100]A(0,0)B(0,0)").granularity, "line");
+  assert.equal(evaluateLyricsQuality("[0,100]A(0,50)B(50,50)\nUntimed").granularity, "line");
   const pWord = evaluateLyricsQuality(wordTtml, 30_000);
   const pLine = evaluateLyricsQuality(lineLrc, 30_000);
   const pBroken = evaluateLyricsQuality(brokenLrc, 30_000);

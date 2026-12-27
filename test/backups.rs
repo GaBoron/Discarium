@@ -141,6 +141,7 @@ pub fn failures(root: &Path, fixture: &Path) -> Result<()> {
 
 fn dummy_track(path: &Path) -> Result<Track> {
     Ok(Track {
+        external_ids: Default::default(),
         path: path.to_string_lossy().into_owned(),
         stamp: tags::stamp(path)?,
         fields: tags::Fields::new(),

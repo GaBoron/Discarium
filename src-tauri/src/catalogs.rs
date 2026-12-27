@@ -426,6 +426,9 @@ pub fn parse_search(raw: &str, source: &str) -> Result<Vec<Candidate>> {
                     c.id = Some(mbid.clone());
                     c.external_ids.insert("mbRecordingId".into(), mbid);
                 }
+                if let Some([isrc]) = item["isrcs"].as_array().map(Vec::as_slice) {
+                    c.external_ids.insert("isrc".into(), text(isrc));
+                }
                 let release_id = text(&release["id"]);
                 if is_uuid36(&release_id) {
                     c.context.insert("releaseId".into(), release_id.clone());

@@ -43,6 +43,9 @@ pub struct Track {
     pub path: String,
     pub stamp: String,
     pub fields: Fields,
+    // Read-only matching evidence. Keep it outside the editable tag set.
+    #[serde(rename = "externalIds", default, skip_serializing_if = "Fields::is_empty")]
+    pub external_ids: Fields,
     pub cover: String,
     #[serde(rename = "coverState", default)]
     pub cover_state: CoverState,
@@ -161,6 +164,7 @@ pub fn read_summary(path: &Path) -> Result<(Track, Option<Vec<u8>>)> {
         Track {
             path: path.to_string_lossy().into_owned(),
             fields,
+            external_ids: Fields::new(),
             cover,
             cover_state,
             stamp: version,
@@ -198,7 +202,15 @@ pub fn read(path: &Path, summary: bool) -> Result<Track> {
             Err(_) => (String::new(), CoverState::Unreadable),
         },
     };
+    let mut external_ids = Fields::new();
+    for (name, key) in [("isrc", Isrc), ("mbRecordingId", MusicBrainzRecordingId)] {
+        let mut values = tag.get_strings(key).map(str::trim).filter(|v| !v.is_empty());
+        if let Some(first) = values.next() && values.all(|value| value == first) {
+            external_ids.insert(name.into(), first.into());
+        }
+    }
     Ok(Track {
+        external_ids,
         path: path.to_string_lossy().into_owned(),
         fields,
         cover,
