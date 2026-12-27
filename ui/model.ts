@@ -41,6 +41,40 @@ export type Candidate = {
   image: string;
   seconds: number;
 };
+// Borrow artwork only for display. Never change the source candidate used for tag writes.
+export function previewCovers(rows: Candidate[]) {
+  const normalize = (value: string) =>
+    (value || "").normalize("NFKC").trim().toLowerCase();
+  const byTrack = new Map<string, Candidate[]>();
+  const key = ({ fields }: Candidate) =>
+    JSON.stringify([normalize(fields.title), normalize(fields.artist)]);
+  for (const row of rows) {
+    if (!row.image || !normalize(row.fields.artist)) continue;
+    const id = key(row);
+    const group = byTrack.get(id) ?? [];
+    group.push(row);
+    byTrack.set(id, group);
+  }
+  return rows.map((row) => {
+    const album = normalize(row.fields.album);
+    const candidates = byTrack.get(key(row)) ?? [];
+    const matches = candidates.filter(
+      (other) =>
+        other.image !== row.image &&
+        (!row.seconds ||
+          !other.seconds ||
+          Math.abs(row.seconds - other.seconds) <= 3) &&
+        (!album || album === normalize(other.fields.album)),
+    );
+    if (
+      !album &&
+      new Set(matches.map((c) => normalize(c.fields.album))).size > 1
+    )
+      return undefined;
+    return matches[0]?.image;
+  });
+}
+
 export const api = {
   scan: (add = false, remove: string | null = null, rebuild = false) =>
     invoke<Library>("scan", { add, remove, rebuild }),

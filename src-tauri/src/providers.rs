@@ -1,6 +1,6 @@
 #[path = "qq.rs"]
 mod qq;
-use super::{Candidate, candidate, client, get, text};
+use super::{Candidate, candidate, client, cover_url, get, text};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::blocking::{Client, RequestBuilder};
@@ -53,13 +53,17 @@ pub fn parse(data: &Value, source: &str) -> Result<Vec<Candidate>> {
         .context("搜索服务没有返回曲目")?
         .iter()
         .filter_map(|v| match source {
-            RED => song(
-                text(&v["isrc"]),
-                text(&v["title"]),
-                text(&v["artist"]),
-                text(&v["album"]),
-                number(&v["duration"]),
-            ),
+            RED => {
+                let mut c = song(
+                    text(&v["isrc"]),
+                    text(&v["title"]),
+                    text(&v["artist"]),
+                    text(&v["album"]),
+                    number(&v["duration"]),
+                )?;
+                c.image = cover_url(&text(&v["cover"]));
+                Some(c)
+            }
             "Unison" => {
                 let mut c = song(
                     text(&v["id"]),
@@ -76,13 +80,21 @@ pub fn parse(data: &Value, source: &str) -> Result<Vec<Candidate>> {
                 ));
                 Some(c)
             }
-            "酷狗音乐" => song(
-                text(&v["FileHash"]),
-                text(&v["SongName"]),
-                text(&v["SingerName"]),
-                text(&v["AlbumName"]),
-                number(&v["Duration"]),
-            ),
+            "酷狗音乐" => {
+                let mut c = song(
+                    text(&v["FileHash"]),
+                    text(&v["SongName"]),
+                    text(&v["SingerName"]),
+                    text(&v["AlbumName"]),
+                    number(&v["Duration"]),
+                )?;
+                c.image = ["AlbumImage", "Image"]
+                    .iter()
+                    .map(|key| cover_url(&text(&v[*key]).replace("{size}", "480")))
+                    .find(|url| !url.is_empty())
+                    .unwrap_or_default();
+                Some(c)
+            }
             _ => None,
         })
         .take(25)
@@ -116,14 +128,22 @@ fn soda_search(http: &Client, q: &str) -> Result<Vec<Candidate>> {
                     let data = soda(http, "track_v2", &id)?;
                     let v = &data["track"];
                     ensure!(text(&v["id"]) == id, "汽水音乐返回了其他版本");
-                    song(
+                    let mut c = song(
                         id,
                         text(&v["name"]),
                         artists(&v["artists"]),
                         text(&v["album"]["name"]),
                         number(&v["duration"]) / 1000,
                     )
-                    .context("无效曲目")
+                    .context("无效曲目")?;
+                    let cover = &v["album"]["url_cover"];
+                    let uri = text(&cover["uri"]);
+                    let template = text(&cover["template_prefix"]);
+                    if !uri.is_empty() && !template.is_empty() {
+                        let base = text(&cover["urls"][0]);
+                        c.image = cover_url(&format!("{base}{uri}~{template}-resize:500:500.jpeg"));
+                    }
+                    Ok::<_, anyhow::Error>(c)
                 })
             })
             .collect();

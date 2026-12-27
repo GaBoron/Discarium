@@ -188,3 +188,31 @@ test("automatic splitting preserves mixed scripts, punctuation and timing bounda
   assert.equal(splitLines([split])[0], split);
   assert.equal(cue.words.length, 1);
 });
+
+import { previewCovers } from "../ui/model.ts";
+test("preview artwork skips conflicting albums, artists and timings without modifying results", () => {
+  const row = {
+    fields: { title: "Demo", artist: "Singer", album: "A" },
+    seconds: 180,
+    image: "",
+  };
+  const source = { ...row, image: "cover" };
+  const live = {
+    ...source,
+    fields: { ...row.fields, album: "Live" },
+    image: "live",
+  };
+  const missing = { ...row, fields: { ...row.fields, album: "" } };
+  assert.deepEqual(
+    previewCovers([
+      row,
+      source,
+      live,
+      missing,
+      { ...row, seconds: 200 },
+      { ...row, fields: { ...row.fields, artist: "Other" } },
+    ]),
+    ["cover", undefined, undefined, undefined, undefined, undefined],
+  );
+  assert.equal(row.image, "");
+});

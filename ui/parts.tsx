@@ -1,13 +1,23 @@
 import { text as tr } from "./locale";
 import { motion } from "motion/react";
 import { X, Disc3 } from "lucide-react";
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 export const spring = {
   type: "tween",
   duration: 0.26,
   ease: [0.2, 0.76, 0.24, 1],
 } as const;
-export function Cover({ path, src }: { path: string; src?: string }) {
+export function Cover({
+  path,
+  src,
+  fallback,
+}: {
+  path: string;
+  src?: string;
+  fallback?: string;
+}) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const image = [src, fallback].find((url) => url && !failed.includes(url));
   let seed = 0;
   for (const c of path) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
   const color = [
@@ -18,8 +28,16 @@ export function Cover({ path, src }: { path: string; src?: string }) {
     "#d95170",
     "#b48c52",
   ][seed % 6];
-  return src ? (
-    <img className="art" src={src} alt={tr("专辑封面")} />
+  return image ? (
+    <img
+      className="art"
+      key={image === src ? "primary" : "fallback"}
+      src={image}
+      loading={image.startsWith("https:") ? "lazy" : "eager"}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed((prev) => [...prev.slice(-1), image])}
+      alt={tr("专辑封面")}
+    />
   ) : (
     <span
       className="art placeholder"

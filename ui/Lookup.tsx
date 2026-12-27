@@ -1,11 +1,12 @@
 import { text as tr, message } from "./locale";
 import { LyricCode } from "./LyricCode";
 import { Picker } from "./Picker";
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import { Search, ChevronLeft, Check, ArrowDownToLine } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   api,
+  previewCovers,
   names,
   duration,
   title,
@@ -52,6 +53,7 @@ export function Lookup({
   const sources = lyrics ? lyricSources : metadataSources;
   const [source, setSource] = useState("全部来源");
   const [results, setResults] = useState<Match[]>();
+  const previews = useMemo(() => previewCovers(results ?? []), [results]);
   const [candidate, setCandidate] = useState<Candidate>();
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -241,7 +243,11 @@ export function Lookup({
                       disabled={busy}
                       onClick={() => (lyrics ? preview(c) : choose(c, false))}
                     >
-                      <Cover path={c.fields.title} src={c.image} />
+                      <Cover
+                        path={c.fields.title}
+                        src={c.image}
+                        fallback={previews[i]}
+                      />
                       <span className="grow">
                         <b>{c.fields.title}</b>
                         <small>

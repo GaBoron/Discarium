@@ -147,14 +147,27 @@ pub fn extract_lyrics(json: &Value) -> Result<String> {
     Ok(lyrics.to_owned())
 }
 
+pub(crate) fn allowed_cover(u: &reqwest::Url) -> bool {
+    let host = u.host_str().unwrap_or_default();
+    u.scheme() == "https"
+        && u.port().is_none()
+        && u.username().is_empty()
+        && u.password().is_none()
+        && (host.ends_with(".music.126.net")
+            || host.ends_with(".mzstatic.com")
+            || match host {
+                "y.gtimg.cn" => u.path().starts_with("/music/photo_new/"),
+                "img1.kuwo.cn" => u.path().starts_with("/star/albumcover/"),
+                "imge.kugou.com" | "imgessl.kugou.com" => u.path().starts_with("/stdmusic/"),
+                "lrc.red" => u.path().starts_with("/s/"),
+                "p3-luna.douyinpic.com" | "p6-luna.douyinpic.com" => u.path().starts_with("/img/"),
+                _ => false,
+            })
+}
+
 pub fn cover(url: &str) -> Result<String> {
     let u = reqwest::Url::parse(url)?;
-    let host = u.host_str().unwrap_or_default();
-    ensure!(
-        u.scheme() == "https"
-            && (host.ends_with(".music.126.net") || host.ends_with(".mzstatic.com")),
-        "不支持的封面来源"
-    );
+    ensure!(allowed_cover(&u), "不支持的封面来源");
     let mut data = vec![];
     client()?
         .get(u)

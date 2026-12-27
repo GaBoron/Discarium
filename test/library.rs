@@ -133,11 +133,15 @@ fn lyric_response() {
 fn catalog_formats() -> anyhow::Result<()> {
     use serde_json::json;
     let k = catalogs::parse_search(
-        r#"{'abslist':[{'MUSICRID':'MUSIC_99','SONGNAME':'Test','DURATION':'65'}]}"#,
+        r#"{'abslist':[{'MUSICRID':'MUSIC_99','SONGNAME':'Test','DURATION':'65','web_albumpic_short':'120/ab/c.jpg'}]}"#,
         "酷我音乐",
     )?;
     assert_eq!(k[0].id.as_deref(), Some("99"));
     assert_eq!(k[0].seconds, 65);
+    assert_eq!(
+        k[0].image,
+        "https://img1.kuwo.cn/star/albumcover/500/ab/c.jpg"
+    );
     let rows = json!({"data":{"lrclist":[{"time":"59.999","lineLyric":"测试"},{"time":-2,"lineLyric":"无效"}]}});
     assert_eq!(catalogs::parse_lyrics(&rows, "酷我音乐")?, "[01:00.00]测试");
     assert_eq!(
@@ -200,9 +204,19 @@ fn provider_search() {
 fn provider_formats() -> anyhow::Result<()> {
     use catalogs::providers::{parse, petit_search, ttml};
     use serde_json::json;
-    let qq = json!({"req_1":{"code":0,"data":{"body":{"song":{"list":[{"mid":"00Ab","title":"Demo","singer":[{"name":"A"},{"name":"B"}]}]}}}}});
+    let qq = json!({"req_1":{"code":0,"data":{"body":{"song":{"list":[{"mid":"00Ab","album":{"mid":"Album1"},"title":"Demo","singer":[{"name":"A"},{"name":"B"}]}]}}}}});
     let song = &parse(&qq, "QQ音乐")?[0];
     assert_eq!(song.id.as_deref(), Some("00Ab"));
+    assert!(song.image.ends_with("M000Album1.jpg"));
+    let kg = json!({"data":{"lists":[{"FileHash":"123","SongName":"Demo","Image":"http://imge.kugou.com/stdmusic/{size}/a.jpg"}]}});
+    assert_eq!(
+        parse(&kg, "酷狗音乐")?[0].image,
+        "https://imge.kugou.com/stdmusic/480/a.jpg"
+    );
+    let red = json!({"hits":[{"isrc":"A","title":"Demo","cover":"https://lrc.red/s/A.webp"},{"isrc":"B","title":"Demo","cover":"https://lrc.red.example.org/s/B.webp"}]});
+    let images = parse(&red, "Apple Music / lrc.red")?;
+    assert_eq!(images[0].image, "https://lrc.red/s/A.webp");
+    assert!(images[1].image.is_empty());
     assert_eq!(song.fields["artist"], "A / B");
     assert!(parse(&json!({"req_1":{"code":2001}}), "QQ音乐").is_err());
     let raw = "<songs><song><title>A &amp; B</title><lyricsId>123</lyricsId><duration>42000</duration></song></songs>";
@@ -247,4 +261,32 @@ fn qq_live_search() -> anyhow::Result<()> {
             .any(|s| s.fields["title"].contains("晴天") && s.fields["artist"].contains("周杰伦"))
     );
     Ok(())
+}
+
+#[test]
+#[ignore = "requires live metadata and artwork services"]
+fn provider_artwork() {
+    std::thread::scope(|scope| {
+        for source in [
+            "QQ音乐",
+            "酷狗音乐",
+            "酷我音乐",
+            "汽水音乐",
+            "Apple Music / lrc.red",
+        ] {
+            scope.spawn(move || {
+                let songs =
+                    online::search("Hello", source).unwrap_or_else(|e| panic!("{source}: {e}"));
+                let images: Vec<_> = songs.iter().filter(|c| !c.image.is_empty()).collect();
+                println!("{source}: {} of {} with artwork", images.len(), songs.len());
+                assert!(
+                    images
+                        .iter()
+                        .take(3)
+                        .any(|c| online::cover(&c.image).is_ok()),
+                    "{source}"
+                );
+            });
+        }
+    });
 }

@@ -39,7 +39,7 @@ pub(super) fn parse(root: &Value) -> Result<Vec<Candidate>> {
             };
             let clean = |s: String| s.replace("<em>", "").replace("</em>", "");
             let id = field(&["/mid", "/songmid", "/id", "/songid"]);
-            if let Some(c) = song(
+            if let Some(mut c) = song(
                 id.clone(),
                 clean(field(&["/title", "/name", "/songname"])),
                 clean(
@@ -52,6 +52,8 @@ pub(super) fn parse(root: &Value) -> Result<Vec<Candidate>> {
                 number(&v["interval"]),
             ) && seen.insert(id)
             {
+                let mid = field(&["/album/mid", "/albummid"]);
+                c.image = album_image(&mid);
                 results.push(c);
             }
         }
@@ -61,6 +63,40 @@ pub(super) fn parse(root: &Value) -> Result<Vec<Candidate>> {
         "QQ 音乐未返回有效曲目"
     );
     Ok(results)
+}
+
+fn album_image(mid: &str) -> String {
+    if mid.is_empty() || !mid.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return String::new();
+    }
+    format!("https://y.gtimg.cn/music/photo_new/T002R500x500M000{mid}.jpg")
+}
+
+// Smartbox suggestions omit album IDs. Resolve the short list in one optional request.
+fn enrich_suggestions(http: &Client, songs: &mut [Candidate]) {
+    let mut batch = json!({});
+    for (i, song) in songs.iter().take(8).enumerate() {
+        batch[format!("req_{i}")] = json!({
+            "module": "music.pf_song_detail_svr",
+            "method": "get_song_detail_yqq",
+            "param": {"song_mid": song.id}
+        });
+    }
+    let request = http
+        .get("https://u.y.qq.com/cgi-bin/musicu.fcg")
+        .query(&[("data", batch.to_string())])
+        .timeout(std::time::Duration::from_secs(4));
+    let Ok(data) = json(request) else { return };
+    for (i, song) in songs.iter_mut().take(8).enumerate() {
+        let track = &data[format!("req_{i}")]["data"]["track_info"];
+        if track["mid"].as_str() != song.id.as_deref() {
+            continue;
+        }
+        song.image = album_image(&text(&track["album"]["mid"]));
+        song.fields
+            .insert("album".into(), text(&track["album"]["name"]));
+        song.seconds = number(&track["interval"]);
+    }
 }
 
 pub(super) fn search(http: &Client, query: &str) -> Result<Vec<Candidate>> {
@@ -118,7 +154,13 @@ pub(super) fn search(http: &Client, query: &str) -> Result<Vec<Candidate>> {
             .header("Origin", "https://y.qq.com")
             .header("Referer", "https://y.qq.com/")
             .timeout(std::time::Duration::from_secs(5));
-        match json(request).and_then(|data| parse(&data)) {
+        match json(request).and_then(|data| {
+            let mut rows = parse(&data)?;
+            if !rows.is_empty() && data.pointer("/data/song/itemlist").is_some() {
+                enrich_suggestions(http, &mut rows);
+            }
+            Ok(rows)
+        }) {
             Ok(rows) if !rows.is_empty() => return Ok(rows),
             Ok(_) => empty = true,
             Err(e) => failure = Some(e),

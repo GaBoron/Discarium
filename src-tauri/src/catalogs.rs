@@ -8,6 +8,14 @@ use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::io::Read;
 
+fn cover_url(raw: &str) -> String {
+    reqwest::Url::parse(&raw.replacen("http:", "https:", 1))
+        .ok()
+        .filter(crate::online::allowed_cover)
+        .map(String::from)
+        .unwrap_or_default()
+}
+
 fn candidate(
     id: Option<u64>,
     title: String,
@@ -127,6 +135,14 @@ pub fn parse_search(raw: &str, source: &str) -> Result<Vec<Candidate>> {
                     text(&item["ALBUM"]),
                     text(&item["DURATION"]).parse().unwrap_or_default(),
                 );
+                if let Some(path) = item["web_albumpic_short"].as_str() {
+                    let suffix = path.strip_prefix("120/").unwrap_or(path);
+                    if !suffix.is_empty() {
+                        c.image = cover_url(&format!(
+                            "https://img1.kuwo.cn/star/albumcover/500/{suffix}"
+                        ));
+                    }
+                }
                 if c.fields["title"].is_empty() {
                     c.fields.insert("title".into(), text(&item["NAME"]));
                 }
