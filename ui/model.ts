@@ -87,3 +87,40 @@ export function filter(tracks: Track[], query: string, kind: number) {
     return words.every((w) => text.includes(w));
   });
 }
+
+export const orderKeys = [
+  "title",
+  "artist",
+  "album",
+  "file",
+  "seconds",
+  "size",
+] as const;
+export type OrderKey = (typeof orderKeys)[number];
+export function sortTracks(
+  tracks: Track[],
+  key: OrderKey,
+  reverse: boolean,
+  locale: string,
+) {
+  const collator = new Intl.Collator(locale, {
+    numeric: true,
+    sensitivity: "base",
+  });
+  function value(t: Track) {
+    if (key === "title") return title(t);
+    if (key === "file") return file(t.path);
+    if (key === "seconds" || key === "size") return t[key];
+    return t.fields[key] || "";
+  }
+  return [...tracks].sort((a, b) => {
+    const x = value(a),
+      y = value(b);
+    if (x === "" || y === "") return Number(x === "") - Number(y === "");
+    const diff =
+      typeof x === "number" && typeof y === "number"
+        ? x - y
+        : collator.compare(String(x), String(y));
+    return (reverse ? -diff : diff) || collator.compare(title(a), title(b));
+  });
+}

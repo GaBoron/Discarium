@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import {
   ListFilter,
+  ArrowDown,
   Search,
   ListChecks,
   RefreshCw,
@@ -8,6 +9,8 @@ import {
   Check,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import { Picker } from "./Picker";
+import { orderKeys, sortTracks, type OrderKey } from "./model";
 import { Cover } from "./parts";
 import { title, duration, filter, type Track } from "./model";
 export function Sidebar({
@@ -34,11 +37,22 @@ export function Sidebar({
   const [marks, mark] = useState<string[]>([]);
   const [limit, setLimit] = useState(75);
   const list = useRef<HTMLDivElement>(null);
-  const results = useMemo(() => filter(tracks, q, kind), [tracks, q, kind]);
+  const [order, setOrder] = useState<OrderKey>(
+    () => orderKeys.find((k) => k === localStorage.getItem("order")) || "title",
+  );
+  const [reverse, setReverse] = useState(
+    () => localStorage.getItem("reverse") === "true",
+  );
+  const sortLabels = ["歌曲名", "歌手", "专辑", "文件名", "时长", "大小"];
+  const locale = document.documentElement.lang;
+  const results = useMemo(
+    () => sortTracks(filter(tracks, q, kind), order, reverse, locale),
+    [tracks, q, kind, order, reverse, locale],
+  );
   useEffect(() => {
     setLimit(75);
     list.current?.scrollTo(0, 0);
-  }, [q, kind]);
+  }, [q, kind, order, reverse]);
   const labels = ["全部歌曲", "缺少基础标签", "缺少封面", "缺少歌词"];
   const selected = tracks.filter((t) => marks.includes(t.path));
   return (
@@ -109,9 +123,42 @@ export function Sidebar({
       <div className="counter">
         {labels[kind]}
         <small>{results.length}</small>
-        <AnimatePresence>
+        <AnimatePresence mode="popLayout" initial={false}>
+          {!multi && (
+            <motion.div
+              key="order"
+              className="line order"
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 12 }}
+            >
+              <Picker
+                compact
+                label="歌曲排序"
+                options={sortLabels}
+                value={sortLabels[orderKeys.indexOf(order)]}
+                onChange={(label) => {
+                  const key = orderKeys[sortLabels.indexOf(label)];
+                  setOrder(key);
+                  localStorage.setItem("order", key);
+                }}
+              />
+              <button
+                title={reverse ? "降序" : "升序"}
+                onClick={() => {
+                  setReverse(!reverse);
+                  localStorage.setItem("reverse", String(!reverse));
+                }}
+              >
+                <ArrowDown
+                  style={{ transform: reverse ? "none" : "rotate(180deg)" }}
+                />
+              </button>
+            </motion.div>
+          )}
           {multi && (
             <motion.button
+              key="all"
               initial={{ x: 16, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: 16, opacity: 0 }}

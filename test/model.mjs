@@ -50,3 +50,22 @@ test("LRC cues round across minute boundaries and preserve metadata and repeated
     "[ar:甲]\r\n\r\n[00:00.00]第一行\r\n[00:03.25][00:09]第二行\r\n",
   );
 });
+
+import { sortTracks } from "../ui/model.ts";
+test("sort tracks numerically, keep missing tags last and preserve library order", () => {
+  const tracks = [
+    { ...a, path: "10.flac", seconds: 25 },
+    { ...b, path: "2.flac", seconds: 60 },
+  ];
+  for (const [key, desc] of [
+    ["file", false],
+    ["seconds", true],
+  ]) {
+    assert.deepEqual(sortTracks(tracks, key, desc, "en"), [
+      tracks[1],
+      tracks[0],
+    ]);
+  }
+  assert.deepEqual(sortTracks(tracks, "album", true, "zh-CN"), tracks);
+  assert.equal(tracks[0].path, "10.flac");
+});
