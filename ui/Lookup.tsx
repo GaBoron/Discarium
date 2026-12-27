@@ -1,3 +1,4 @@
+import { Picker } from "./Picker";
 import { useState } from "react";
 import { Search, ChevronLeft, Check, ArrowDownToLine } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -123,23 +124,20 @@ export function Lookup({
                 onChange={(e) => setQuery(e.target.value)}
               />
               {!lyrics && (
-                <select
-                  aria-label="匹配平台"
+                <Picker
+                  label="匹配平台"
                   disabled={busy}
                   value={source}
-                  onChange={(e) => {
+                  onChange={(s) => {
                     setResults(undefined);
-                    setSource(e.target.value);
+                    setSource(s);
                   }}
-                >
-                  {[
+                  options={[
                     "网易云音乐",
                     "Apple Music · 香港",
                     "Apple Music · 美国",
-                  ].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
+                  ]}
+                />
               )}
               <button className="primary" disabled={busy}>
                 <Search />
