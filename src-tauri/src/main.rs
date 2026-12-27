@@ -1,8 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod backups;
 mod catalogs;
 mod library;
 mod lyrics;
 mod online;
+mod owned;
 mod tags;
 mod updates;
 use anyhow::{Result, ensure};
@@ -100,8 +102,54 @@ async fn save(
     work(move || {
         let mut library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
         library.check(&path)?;
-        let saved = tags::write(&path, &stamp, &patch, cover.as_deref())?;
+        let journal = library.journal()?;
+        journal.check_folder(&library.roots()?)?;
+        let saved = journal.replace(&path, &stamp, |tmp| {
+            tags::edit(tmp, &patch, cover.as_deref())
+        })?;
         Ok(library.record_save(&path, &stamp, saved, cover.is_some()))
+    })
+    .await
+}
+#[tauri::command]
+async fn backup_status(
+    state: tauri::State<'_, Shared>,
+    path: Option<PathBuf>,
+    action: String,
+) -> Result<backups::Status, String> {
+    let shared = state.inner().clone();
+    work(move || {
+        let folder = if action == "choose" {
+            rfd::FileDialog::new().pick_folder()
+        } else {
+            None
+        };
+        let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+        let mut journal = library.journal()?;
+        if folder.is_some() || action == "default" {
+            let roots = library.roots()?;
+            journal.configure(library.home()?, folder, &roots)?;
+        }
+        journal.status(path.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn restore_backup(
+    state: tauri::State<'_, Shared>,
+    path: PathBuf,
+    stamp: String,
+    backup: PathBuf,
+) -> Result<SaveOutcome, String> {
+    let shared = state.inner().clone();
+    work(move || {
+        let mut library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+        library.check(&path)?;
+        let journal = library.journal()?;
+        journal.check_folder(&library.roots()?)?;
+        let restored = journal.restore(&path, &stamp, &backup)?;
+        Ok(library.record_save(&path, &stamp, restored, true))
     })
     .await
 }
@@ -218,6 +266,8 @@ fn main() {
             open_track,
             allow_preview,
             save,
+            backup_status,
+            restore_backup,
             search,
             fetch_cover,
             fetch_lyrics,

@@ -155,6 +155,12 @@ fn summary_fields(fields: &Fields) -> Fields {
 }
 
 impl Library {
+    pub fn home(&self) -> Result<&Path> {
+        self.config.parent().context("缺少数据目录")
+    }
+    pub fn journal(&self) -> Result<crate::backups::Journal> {
+        crate::backups::Journal::open(self.home()?)
+    }
     pub fn new() -> Result<Self> {
         let app_dir = dirs::config_local_dir()
             .context("未找到用户目录")?
@@ -639,13 +645,18 @@ impl Library {
 
     pub fn change(&self, add: Option<PathBuf>, remove: Option<PathBuf>) -> Result<()> {
         let mut roots = self.roots()?;
+        let added = add.is_some();
         if let Some(path) = add
             && !roots.contains(&path)
         {
             roots.push(path)
         }
         roots.retain(|p| Some(p) != remove.as_ref());
-        store_atomic(&self.config, &serde_json::to_vec(&roots)?)
+        let journal = self.journal()?;
+        if added {
+            journal.check_folder_if_reachable(&roots)?;
+        }
+        journal.store(&self.config, &serde_json::to_vec(&roots)?)
     }
 
     pub fn check(&self, path: &Path) -> Result<()> {
@@ -682,6 +693,9 @@ impl Library {
     pub fn scan(&mut self, rebuild: bool, progress: impl Fn(usize, usize)) -> Result<Snapshot> {
         let roots = self.roots()?;
         let mut warnings = vec![];
+        if let Err(e) = self.journal() {
+            warnings.push(format!("写入恢复失败 · {e:#}"));
+        }
         let mut cache_dirty = rebuild;
 
         let mut old = if rebuild {
@@ -701,7 +715,6 @@ impl Library {
             disk
         };
         let initial_cached_count = old.len();
-
         let mut tracks = vec![];
         let mut next_entries = HashMap::new();
         let mut seen = HashSet::new();

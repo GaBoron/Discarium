@@ -168,8 +168,36 @@ const english: Record<string, string> = {
     "Scans remove stale entries and keep up to 64 MB of index data and artwork thumbnails.",
   重建缓存: "Rebuild cache",
   写入与备份: "Saving and backups",
-  "每次写入前，会在歌曲旁保留以 .discarium.bak 结尾的原文件。备份不参与缓存清理。需要恢复时，复制备份并改回原音频扩展名。":
-    "Before saving, Discarium keeps the original beside the song with a .discarium.bak suffix. Clearing the cache preserves backups. To restore, copy the backup and restore its audio extension.",
+  "每首歌保留写入前的完整文件。更改位置只影响后续写入。":
+    "One full pre-save copy per song. Location changes apply to future writes.",
+  "每首歌保留写入前的完整文件。可在设置中恢复。":
+    "One full pre-save copy per song. Restore it in Settings.",
+  已登记备份: "Registered backups",
+  "有未完成的事务，请检查磁盘连接并重新扫描。":
+    "Pending operations. Check connected drives and rescan.",
+  选择父目录: "Choose parent folder",
+  使用默认目录: "Use default folder",
+  "用此备份替换上方歌曲？当前文件将成为新的备份。":
+    "Replace the song above with this backup? The current file will become the new backup.",
+  确认恢复: "Confirm restore",
+  恢复上一个版本: "Restore previous version",
+  "请先完成当前编辑。": "Finish editing first.",
+  当前歌曲暂无备份: "No backup for this song",
+  "已恢复歌曲，当前版本已备份": "Song restored. Previous file backed up.",
+  "替换失败，请关闭占用歌曲的程序后重试":
+    "Close apps using the song and retry.",
+  备份校验失败: "Backup verification failed",
+  "备份已变化，请重新确认": "Backup changed. Review again.",
+  "上次写入待核对，请检查备份目录":
+    "Previous write pending. Check your backup folder.",
+  无法创建备份目录: "Could not create backup folder",
+  当前歌曲: "Current song",
+  刷新: "Refresh",
+  请选择音乐目录以外的位置: "Choose a location outside the music folders",
+  "所选文件夹包含当前备份目录，请先更改备份位置":
+    "Selected folder contains the current backup folder. Change the backup location first.",
+  "备份目录位于音乐文件夹内，请先更改备份位置":
+    "Backup folder is inside a music folder. Change the backup location first.",
   过渡动画: "Motion",
   "自动遵循 Windows 的动画效果设置。":
     "Follows your Windows animation settings.",
@@ -177,8 +205,6 @@ const english: Record<string, string> = {
   清空: "Clear",
   更新封面: "Replace artwork",
   移除封面: "Remove artwork",
-  "原文件将备份在同一目录，文件名以 .discarium.bak 结尾。":
-    "A .discarium.bak backup will be saved beside the original.",
   "正在保存…": "Saving…",
   确认写入: "Save changes",
   继续编辑: "Keep editing",
@@ -216,8 +242,8 @@ const english: Record<string, string> = {
   正在导入: "Importing…",
   "批量编辑 · ": "Batch edit · ",
   "已保存 ": "Saved ",
-  "下列字段会覆盖所选歌曲的原值。每首歌将在原目录保留一份备份。":
-    "These fields will replace existing values. Each song will be backed up in its original folder.",
+  "下列字段会覆盖所选歌曲的原值。每首歌只保留写入前的完整备份。":
+    "These fields will replace existing values. Only the most recent pre-save copy of each song will be kept.",
   留空的字段保持原值: "Leave fields blank to keep existing values",
   完成: "Done",
   预览更改: "Review changes",

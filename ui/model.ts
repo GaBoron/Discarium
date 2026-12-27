@@ -87,6 +87,12 @@ export const api = {
   scan: (add = false, remove: string | null = null, rebuild = false) =>
     invoke<Library>("scan", { add, remove, rebuild }),
   read: (path: string) => invoke<Track>("open_track", { path }),
+  restore: (t: Track, backup: string) =>
+    invoke<SaveOutcome>("restore_backup", {
+      path: t.path,
+      stamp: t.stamp,
+      backup,
+    }),
   save: (t: Track, patch: Fields, cover?: string) =>
     invoke<SaveOutcome>("save", {
       path: t.path,
