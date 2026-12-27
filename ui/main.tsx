@@ -1,3 +1,4 @@
+import { WindowControls } from "./WindowControls";
 import { text as tr, message } from "./locale";
 import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -8,8 +9,6 @@ import {
   AudioWaveform,
   FolderOpen,
   Settings2,
-  Minus,
-  Square,
   X,
   FolderPlus,
   RotateCw,
@@ -277,20 +276,7 @@ function App() {
                 </motion.button>
               )}
             </AnimatePresence>
-            <div className="window">
-              <button aria-label={tr("最小化")} onClick={() => win.minimize()}>
-                <Minus />
-              </button>
-              <button
-                aria-label={tr("最大化或还原")}
-                onClick={() => win.toggleMaximize()}
-              >
-                <Square />
-              </button>
-              <button aria-label={tr("关闭")} onClick={() => win.close()}>
-                <X />
-              </button>
-            </div>
+            <WindowControls />
           </header>
           <AnimatePresence mode="wait" initial={false}>
             {draft ? (

@@ -9,9 +9,6 @@ import {
 import {
   ArrowLeft,
   Check,
-  Minus,
-  Square,
-  X,
   Undo2,
   Redo2,
   Plus,
@@ -22,7 +19,7 @@ import {
   Download,
   AudioLines,
 } from "lucide-react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { WindowControls } from "./WindowControls";
 import { text as tr, message } from "./locale";
 import { title, type Track } from "./model";
 import { parseLyrics, renderLyrics, type Cue } from "./lyrics";
@@ -46,7 +43,6 @@ import { ConvertLyrics } from "./ConvertLyrics";
 import { Transport } from "./Transport";
 import "./studio.css";
 
-const win = getCurrentWindow();
 const blank: Score = { lines: [], line: 0, word: 0 };
 const showTime = (value: number | null) =>
   value == null ? "—" : clock(value / 1000);
@@ -227,20 +223,7 @@ export function Studio({
           <Check />
           {tr("应用 TTML 到草稿")}
         </button>
-        <div className="window">
-          <button aria-label={tr("最小化")} onClick={() => win.minimize()}>
-            <Minus />
-          </button>
-          <button
-            aria-label={tr("最大化或还原")}
-            onClick={() => win.toggleMaximize()}
-          >
-            <Square />
-          </button>
-          <button aria-label={tr("关闭")} onClick={() => win.close()}>
-            <X />
-          </button>
-        </div>
+        <WindowControls />
       </header>
       <div className="score-grid grow">
         <section className="column cue-list">
