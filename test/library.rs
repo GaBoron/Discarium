@@ -28,10 +28,13 @@ fn roundtrip() -> anyhow::Result<()> {
             .expect("set DISCARIUM_TEST_DIR to a fresh temporary path"),
     );
     fs::create_dir(&root)?;
-    let songs = root.join("音乐");
-    fs::create_dir(&songs)?;
+    let app = root.join("app");
+    fs::create_dir(&app)?;
+    let music = root.join("music");
+    let songs = music.join("音乐");
+    fs::create_dir_all(&songs)?;
     let mut lib = library::Library {
-        config: root.join("settings.json"),
+        config: app.join("settings.json"),
         cache: root.join("index.json"),
         allowed: HashSet::new(),
     };
@@ -114,7 +117,7 @@ fn roundtrip() -> anyhow::Result<()> {
     ] {
         fs::write(songs.join(name), "unrelated file")?;
     }
-    lib.change(Some(root.clone()), None)?;
+    lib.change(Some(music.clone()), None)?;
     let mixed = lib.scan(true, |_, _| {})?;
     assert!(mixed.warnings.is_empty(), "{:?}", mixed.warnings);
     assert_eq!(mixed.tracks.len(), 6);
@@ -125,7 +128,7 @@ fn roundtrip() -> anyhow::Result<()> {
     assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 6);
     assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 6);
     lib.check(&songs.join("静音.mp3"))?;
-    lib.change(None, Some(root.clone()))?;
+    lib.change(None, Some(music.clone()))?;
     lib.change(None, Some(songs.clone()))?;
     assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 0);
     assert_eq!(fs::read_to_string(&lib.cache)?, "[]");

@@ -443,6 +443,7 @@ function App() {
                 <BackupPreference
                   key={track?.path}
                   path={track?.path}
+                  stamp={track?.stamp}
                   disabled={dirty || busy || writing}
                   restore={save}
                 />

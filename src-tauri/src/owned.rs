@@ -3,13 +3,13 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{File, OpenOptions},
+    fs::{self, File, OpenOptions},
     io::{self, Read},
-    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
+    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
-use windows_sys::Win32::Storage::FileSystem::*;
+use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*};
 
 pub fn identity(file: &File) -> Result<String> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
@@ -50,6 +50,53 @@ pub fn guard(path: &Path) -> Result<File> {
         .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
         .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)?)
+}
+
+// Hold DELETE + READ without write or delete sharing so no other process can modify,
+// delete, or rename this file while it is verified and published by handle.
+pub fn lock_for_replace(path: &Path) -> Result<File> {
+    OpenOptions::new()
+        .access_mode(DELETE | FILE_GENERIC_READ)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .map_err(|e| {
+            if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION as i32) {
+                anyhow::anyhow!("替换失败，请关闭占用歌曲的程序后重试")
+            } else {
+                e.into()
+            }
+        })
+}
+
+pub fn rename_handle(file: &File, target: &Path, replace: bool) -> io::Result<()> {
+    let abs = if target.is_absolute() {
+        target.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(target)
+    };
+    let wide: Vec<u16> = abs.as_os_str().encode_wide().collect();
+    let header = std::mem::offset_of!(FILE_RENAME_INFO, FileName);
+    let total = header + (wide.len() + 1) * size_of::<u16>();
+    let mut buf = vec![0u64; total.div_ceil(size_of::<u64>())];
+    unsafe {
+        let info = buf.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+        (*info).Anonymous.ReplaceIfExists = replace;
+        (*info).RootDirectory = std::ptr::null_mut();
+        (*info).FileNameLength = (wide.len() * size_of::<u16>()) as u32;
+        let dst = (buf.as_mut_ptr().cast::<u8>()).add(header).cast::<u16>();
+        std::ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
+        if SetFileInformationByHandle(
+            file.as_raw_handle(),
+            FileRenameInfo,
+            buf.as_ptr().cast(),
+            total as u32,
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
 }
 
 pub fn digest(mut file: &File) -> Result<String> {
@@ -101,7 +148,19 @@ impl Owned {
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .open(&self.path)
         {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            // Only treat the file as confirmed absent when the parent directory is
+            // reachable and Windows specifically reports ERROR_FILE_NOT_FOUND.
+            // Offline volumes or unreachable parents return errors like
+            // ERROR_PATH_NOT_FOUND and must keep the scratch record for later cleanup.
+            Err(e)
+                if e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND as i32)
+                    && self
+                        .path
+                        .parent()
+                        .is_some_and(|dir| fs::metadata(dir).is_ok()) =>
+            {
+                return Ok(());
+            }
             result => result?,
         };
         ensure!(identity(&file)? == self.id, "文件身份不符，已保留");

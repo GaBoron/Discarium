@@ -96,7 +96,9 @@ async fn save(
     work(move || {
         let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
         library.check(&path)?;
-        library.journal()?.replace(&path, &stamp, |tmp| {
+        let journal = library.journal()?;
+        journal.check_folder(&library.roots()?)?;
+        journal.replace(&path, &stamp, |tmp| {
             tags::edit(tmp, &patch, cover.as_deref())
         })
     })
@@ -117,16 +119,9 @@ async fn backup_status(
         };
         let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
         let mut journal = library.journal()?;
-        if let Some(parent) = &folder {
-            let target = parent.canonicalize()?.join("Discarium").join("backups");
-            for root in library.roots()? {
-                if let Ok(root) = root.canonicalize() {
-                    ensure!(!target.starts_with(root), "请选择音乐目录以外的位置");
-                }
-            }
-        }
         if folder.is_some() || action == "default" {
-            journal.configure(library.home()?, folder)?;
+            let roots = library.roots()?;
+            journal.configure(library.home()?, folder, &roots)?;
         }
         journal.status(path.as_deref())
     })
@@ -144,7 +139,9 @@ async fn restore_backup(
     work(move || {
         let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
         library.check(&path)?;
-        library.journal()?.restore(&path, &stamp, &backup)
+        let journal = library.journal()?;
+        journal.check_folder(&library.roots()?)?;
+        journal.restore(&path, &stamp, &backup)
     })
     .await
 }

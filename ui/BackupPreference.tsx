@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { message, text as tr } from "./locale";
 import { Preference, TransitionItem } from "./parts";
@@ -13,10 +13,12 @@ type Status = {
 
 export function BackupPreference({
   path,
+  stamp,
   disabled,
   restore,
 }: {
   path?: string;
+  stamp?: string;
   disabled: boolean;
   restore: (backup: string) => void;
 }) {
@@ -24,23 +26,27 @@ export function BackupPreference({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState(false);
+  const request = useRef(0);
   async function load(action: string) {
+    const id = ++request.current;
     setBusy(true);
     setReview(false);
     setError("");
     try {
-      setStatus(
-        await invoke<Status>("backup_status", { path: path ?? null, action }),
-      );
+      const next = await invoke<Status>("backup_status", {
+        path: path ?? null,
+        action,
+      });
+      if (id === request.current) setStatus(next);
     } catch (e) {
-      setError(message(e));
+      if (id === request.current) setError(message(e));
     } finally {
-      setBusy(false);
+      if (id === request.current) setBusy(false);
     }
   }
   useEffect(() => {
     void load("read");
-  }, [path]);
+  }, [path, stamp]);
   const version = status?.current;
   return (
     <Preference

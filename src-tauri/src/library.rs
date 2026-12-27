@@ -52,14 +52,18 @@ impl Library {
     }
     pub fn change(&self, add: Option<PathBuf>, remove: Option<PathBuf>) -> Result<()> {
         let mut roots = self.roots()?;
+        let added = add.is_some();
         if let Some(path) = add
             && !roots.contains(&path)
         {
             roots.push(path)
         }
         roots.retain(|p| Some(p) != remove.as_ref());
-        self.journal()?
-            .store(&self.config, &serde_json::to_vec(&roots)?)
+        let journal = self.journal()?;
+        if added {
+            journal.check_folder_if_reachable(&roots)?;
+        }
+        journal.store(&self.config, &serde_json::to_vec(&roots)?)
     }
     pub fn check(&self, path: &Path) -> Result<()> {
         ensure!(

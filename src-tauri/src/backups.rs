@@ -1,5 +1,5 @@
 use crate::{
-    owned::{Owned, digest, guard, identity},
+    owned::{Owned, digest, disposition, guard, identity, lock_for_replace, rename_handle},
     tags::{self, Track},
 };
 use anyhow::{Context, Result, ensure};
@@ -25,6 +25,8 @@ pub struct Version {
 struct Pending {
     version: Version,
     edited: Owned,
+    #[serde(default)]
+    displaced: Option<Owned>,
 }
 
 #[derive(Serialize)]
@@ -43,6 +45,55 @@ pub struct Journal {
 
 fn key(path: &Path) -> Result<&str> {
     path.to_str().context("文件路径编码无效")
+}
+
+/// Resolves the actual target path, following any existing junctions or symlinks
+/// along existing ancestors before appending not-yet-created trailing segments.
+pub fn resolve_path(path: &Path) -> Result<PathBuf> {
+    let mut existing = path;
+    let mut tail = Vec::new();
+    while !existing.try_exists()? {
+        let Some(name) = existing.file_name() else {
+            break;
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = existing.parent() else {
+            break;
+        };
+        existing = parent;
+    }
+    let mut resolved = existing.canonicalize()?;
+    for part in tail.into_iter().rev() {
+        resolved.push(part);
+    }
+    Ok(resolved)
+}
+
+fn path_within(candidate: &Path, root: &Path) -> bool {
+    let mut cand = candidate.components();
+    for root_comp in root.components() {
+        let Some(cand_comp) = cand.next() else {
+            return false;
+        };
+        if !cand_comp
+            .as_os_str()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&root_comp.as_os_str().to_string_lossy())
+        {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn ensure_outside_roots(folder: &Path, roots: &[PathBuf], reason: &str) -> Result<()> {
+    let resolved = resolve_path(folder)?;
+    for root in roots {
+        if let Ok(root) = root.canonicalize() {
+            ensure!(!path_within(&resolved, &root), "{reason}");
+        }
+    }
+    Ok(())
 }
 
 impl Journal {
@@ -79,11 +130,36 @@ impl Journal {
         Ok(journal)
     }
 
-    pub fn configure(&mut self, home: &Path, parent: Option<PathBuf>) -> Result<()> {
+    pub fn check_folder(&self, roots: &[PathBuf]) -> Result<()> {
+        ensure_outside_roots(&self.folder, roots, "备份目录位于音乐文件夹内，请先更改备份位置")
+    }
+
+    pub fn check_folder_if_reachable(&self, roots: &[PathBuf]) -> Result<()> {
+        if let Ok(resolved) = resolve_path(&self.folder) {
+            for root in roots {
+                if let Ok(root) = root.canonicalize() {
+                    ensure!(
+                        !path_within(&resolved, &root),
+                        "所选文件夹包含当前备份目录，请先更改备份位置"
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn configure(
+        &mut self,
+        home: &Path,
+        parent: Option<PathBuf>,
+        roots: &[PathBuf],
+    ) -> Result<()> {
         let folder = parent
             .map(|p| p.join("Discarium").join("backups"))
             .unwrap_or_else(|| home.join("backups"));
+        ensure_outside_roots(&folder, roots, "请选择音乐目录以外的位置")?;
         fs::create_dir_all(&folder)?;
+        ensure_outside_roots(&folder, roots, "请选择音乐目录以外的位置")?;
         let (probe, file) = self.create(&folder, "tmp")?;
         drop(file);
         self.cleanup(&probe)?;
@@ -180,8 +256,14 @@ impl Journal {
         };
         if let Some(file) = obsolete {
             tx.execute(
-                "INSERT INTO scratch VALUES(?,?)",
+                "INSERT OR IGNORE INTO scratch VALUES(?,?)",
                 params![key(&file.path)?, serde_json::to_string(&file)?],
+            )?;
+        }
+        if committed && let Some(displaced) = &job.displaced {
+            tx.execute(
+                "INSERT OR IGNORE INTO scratch VALUES(?,?)",
+                params![key(&displaced.path)?, serde_json::to_string(displaced)?],
             )?;
         }
         tx.execute("DELETE FROM pending WHERE source=?", [source])?;
@@ -191,18 +273,34 @@ impl Journal {
 
     fn reconcile(&self, job: &Pending) -> Result<()> {
         let v = &job.version;
-        let stamp = tags::stamp(&v.source)?;
-        if stamp == v.stamp
-            || guard(&job.edited.path)
-                .is_ok_and(|f| identity(&f).ok().as_ref() == Some(&job.edited.id))
+        if let Some(displaced) = &job.displaced
+            && let Ok(file) = lock_for_replace(&displaced.path)
+            && identity(&file).ok().as_deref() == Some(displaced.id.as_str())
+            && !v.source.try_exists().unwrap_or(true)
+            && rename_handle(&file, &v.source, false).is_ok()
         {
+            drop(file);
+            return self.finish(job, false);
+        }
+        if tags::stamp(&v.source).is_ok_and(|stamp| stamp == v.stamp) {
             return self.finish(job, false);
         }
         let mut installed = job.edited.clone();
         installed.path = v.source.clone();
-        let _target = installed.verify()?;
-        let _backup = v.copy.verify()?;
-        self.finish(job, true)
+        if installed.verify().is_ok() {
+            let _backup = v.copy.verify()?;
+            return self.finish(job, true);
+        }
+        if job
+            .displaced
+            .as_ref()
+            .is_none_or(|d| !d.path.try_exists().unwrap_or(true))
+            && guard(&job.edited.path)
+                .is_ok_and(|f| identity(&f).ok().as_ref() == Some(&job.edited.id))
+        {
+            return self.finish(job, false);
+        }
+        anyhow::bail!("上次写入待核对，请检查备份目录")
     }
 
     fn recover(&self) -> Result<()> {
@@ -215,6 +313,9 @@ impl Journal {
             let job: Pending = serde_json::from_str(&data)?;
             if self.reconcile(&job).is_err() {
                 protected.push(job.edited.path);
+                if let Some(displaced) = job.displaced {
+                    protected.push(displaced.path);
+                }
             }
         }
         let mut query = self.db.prepare("SELECT file FROM scratch")?;
@@ -267,6 +368,17 @@ impl Journal {
         stamp: &str,
         edit: impl FnOnce(&Path) -> Result<Track>,
     ) -> Result<Track> {
+        self.write_with_hooks(path, stamp, edit, |_| Ok(()), || Ok(()))
+    }
+
+    fn write_with_hooks(
+        &self,
+        path: &Path,
+        stamp: &str,
+        edit: impl FnOnce(&Path) -> Result<Track>,
+        before_publish: impl FnOnce(&Path) -> Result<()>,
+        after_displace: impl FnOnce() -> Result<()>,
+    ) -> Result<Track> {
         ensure!(
             !self.db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pending WHERE source=?)",
@@ -275,9 +387,11 @@ impl Journal {
             )?,
             "上次写入待核对，请检查备份目录"
         );
-        let mut source = guard(path)?;
+        // Lock the source handle without write or delete sharing so no external process
+        // can modify, delete, or replace `path` between verification and handle rename.
+        let mut source = lock_for_replace(path)?;
         ensure!(
-            tags::stamp(path)? == stamp,
+            tags::stamp_file(&source)? == stamp,
             "文件已在其他地方修改，请重新扫描"
         );
         ensure!(!source.metadata()?.permissions().readonly(), "文件为只读");
@@ -298,8 +412,8 @@ impl Journal {
         ensure!(identity(&editing)? == edited.id, "临时文件已变化");
         let mut track = edit(&edited.path)?;
         File::options().write(true).open(&edited.path)?.sync_all()?;
-        let ready = guard(&edited.path)?;
         drop(editing);
+        let ready = lock_for_replace(&edited.path)?;
         ensure!(identity(&ready)? == edited.id, "临时文件已变化");
         edited.hash = Some(digest(&ready)?);
         fs::create_dir_all(&self.folder).context("无法创建备份目录")?;
@@ -311,6 +425,11 @@ impl Journal {
         source.rewind()?;
         copy.hash = Some(digest(&source)?);
         let _verified = copy.verify()?;
+        let displaced = Owned {
+            path: dir.join(format!(".discarium-{}.{ext}", Uuid::new_v4())),
+            id: identity(&source)?,
+            hash: copy.hash.clone(),
+        };
         let version = Version {
             source: path.to_owned(),
             stamp: stamp.into(),
@@ -320,7 +439,11 @@ impl Journal {
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_secs(),
         };
-        let job = Pending { version, edited };
+        let job = Pending {
+            version,
+            edited,
+            displaced: Some(displaced),
+        };
         let tx = self.db.unchecked_transaction()?;
         tx.execute(
             "INSERT INTO pending VALUES(?,?)",
@@ -332,12 +455,31 @@ impl Journal {
         )?;
         tx.commit()?;
         ensure!(
-            tags::stamp(path)? == stamp
-                && identity(&source)? == identity(&guard(path)?)?
-                && identity(&guard(&job.edited.path)?)? == job.edited.id,
+            tags::stamp_file(&source)? == stamp && identity(&ready)? == job.edited.id,
             "原文件已变化，请重新扫描"
         );
-        fs::rename(&job.edited.path, path).context("替换失败，请关闭占用歌曲的程序后重试")?;
+        before_publish(&job.edited.path)?;
+        // Publish strictly by verified handles: displace `source` aside first, then move
+        // `ready` into `path` with ReplaceIfExists=false so an external file racing into
+        // `path` is never silently overwritten.
+        let displaced_path = &job.displaced.as_ref().unwrap().path;
+        rename_handle(&source, displaced_path, false)
+            .context("替换失败，请关闭占用歌曲的程序后重试")?;
+        after_displace()?;
+        if let Err(err) = rename_handle(&ready, path, false) {
+            if rename_handle(&source, path, false).is_ok() {
+                drop(source);
+                drop(ready);
+                let _ = self.finish(&job, false);
+                return Err(err).context("替换失败，请关闭占用歌曲的程序后重试");
+            }
+            drop(source);
+            drop(ready);
+            anyhow::bail!("原文件已变化，请重新扫描");
+        }
+        let _ = disposition(&source, true);
+        drop(source);
+        drop(ready);
         track.path = key(path)?.to_owned();
         // Renaming changes the Windows change time even when the data is identical.
         if let Ok(stamp) = tags::stamp(path) {

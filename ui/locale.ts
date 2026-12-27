@@ -188,6 +188,10 @@ const english: Record<string, string> = {
   当前歌曲: "Current song",
   刷新: "Refresh",
   请选择音乐目录以外的位置: "Choose a location outside the music folders",
+  "所选文件夹包含当前备份目录，请先更改备份位置":
+    "Selected folder contains the current backup folder. Change the backup location first.",
+  "备份目录位于音乐文件夹内，请先更改备份位置":
+    "Backup folder is inside a music folder. Change the backup location first.",
   过渡动画: "Motion",
   "自动遵循 Windows 的动画效果设置。":
     "Follows your Windows animation settings.",

@@ -42,12 +42,15 @@ pub struct Track {
 }
 
 pub fn stamp(path: &Path) -> Result<String> {
-    let file = fs::File::open(path)?;
+    stamp_file(&fs::File::open(path)?)
+}
+
+pub fn stamp_file(file: &fs::File) -> Result<String> {
     let m = file.metadata()?;
     Ok(format!(
         "{}-{}-{}-{}",
-        crate::owned::change_time(&file)?,
-        crate::owned::identity(&file)?,
+        crate::owned::change_time(file)?,
+        crate::owned::identity(file)?,
         m.len(),
         m.modified()?.duration_since(UNIX_EPOCH)?.as_nanos()
     ))
