@@ -844,10 +844,31 @@ impl Library {
             tracks.push(track);
         }
 
+        // Estimate active cache size from currently referenced thumbnails + index (excluding
+        // orphaned thumbnails from deleted tracks that persist_full is about to prune).
+        let mut active_thumbs = HashSet::new();
+        let mut running_bytes = fs::metadata(self.index_path())
+            .map(|m| m.len())
+            .unwrap_or(0);
+        if let Some(verified_thumbs) = self.verified_thumbs_dir() {
+            for entry in next_entries.values() {
+                if let Some(key) = entry.thumb.as_deref()
+                    && valid_thumb_key(key)
+                    && active_thumbs.insert(key.to_owned())
+                {
+                    let p = verified_thumbs.join(format!("{THUMB_PREFIX}{key}{THUMB_SUFFIX}"));
+                    if !is_reparse_or_symlink(&p)
+                        && let Ok(meta) = fs::metadata(p)
+                    {
+                        running_bytes = running_bytes.saturating_add(meta.len());
+                    }
+                }
+            }
+        }
+
         // Bounded recovery for Pending thumbnails when budget headroom permits.
         // Avoids thrashing under tight budgets (using min_evicted_thumb + JSON field overhead)
         // and caps work per scan.
-        let mut running_bytes = self.cache_bytes();
         let min_needed = self.min_evicted_thumb.saturating_add(THUMB_INDEX_OVERHEAD);
         let headroom_ok = if self.min_evicted_thumb > 0 {
             running_bytes.saturating_add(min_needed) <= self.max_bytes
@@ -932,6 +953,43 @@ impl Library {
             cache: self.cache.clone(),
             bytes: self.cache_bytes(),
         })
+    }
+
+    /// Opportunistically backfills a Pending thumbnail when a track is opened on demand and
+    /// cache budget headroom permits. Never fails the open operation.
+    pub fn maybe_recover_pending(&mut self, path: &Path, opened: &Track) {
+        let Some(existing) = self.entries.get(path).cloned() else {
+            return;
+        };
+        if existing.cover_state != CoverState::Pending
+            || existing.stamp != opened.stamp
+            || opened.cover_state != CoverState::Ready
+            || opened.cover.is_empty()
+        {
+            return;
+        }
+        let current_bytes = self.cache_bytes();
+        let min_needed = self.min_evicted_thumb.saturating_add(THUMB_INDEX_OVERHEAD);
+        if self.min_evicted_thumb > 0 && current_bytes.saturating_add(min_needed) > self.max_bytes {
+            return;
+        }
+        let Ok(jpeg) = tags::thumbnail_from_data_url(&opened.cover) else {
+            return;
+        };
+        let est_len = (jpeg.len() as u64).saturating_add(THUMB_INDEX_OVERHEAD);
+        if current_bytes.saturating_add(est_len) > self.max_bytes {
+            return;
+        }
+        self.stats.thumbs_built += 1;
+        let Ok(key) = self.write_thumb(&jpeg) else {
+            return;
+        };
+        let mut updated = existing;
+        updated.cover_state = CoverState::Ready;
+        updated.thumb = Some(key);
+        updated.touched = self.bump_seq();
+        self.entries.insert(path.to_path_buf(), updated.clone());
+        let _ = self.append_delta(&updated);
     }
 
     pub fn record_save(

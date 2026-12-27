@@ -37,6 +37,7 @@ struct CatalogState {
     generation: u64,
     consecutive_failures: u32,
     next_retry_at: Option<Instant>,
+    last_forced_refresh: Option<Instant>,
     last_error: Option<String>,
 }
 
@@ -48,6 +49,7 @@ impl Default for CatalogState {
             generation: 0,
             consecutive_failures: 0,
             next_retry_at: None,
+            last_forced_refresh: None,
             last_error: None,
         }
     }
@@ -127,6 +129,7 @@ impl CatalogCache {
         &self,
         entries: Vec<Entry>,
         now: Instant,
+        forced: bool,
         guard: RefreshGuard<'_>,
     ) -> Result<Arc<Index>> {
         let mut state = self.state.lock().map_err(|_| anyhow!("索引不可用"))?;
@@ -140,17 +143,29 @@ impl CatalogCache {
         state.refreshing = false;
         state.consecutive_failures = 0;
         state.next_retry_at = None;
+        if forced {
+            state.last_forced_refresh = Some(now);
+        }
         state.last_error = None;
         guard.finish();
         self.ready.notify_all();
         Ok(index)
     }
 
-    fn commit_failure(&self, err: &anyhow::Error, now: Instant, guard: RefreshGuard<'_>) {
+    fn commit_failure(
+        &self,
+        err: &anyhow::Error,
+        now: Instant,
+        forced: bool,
+        guard: RefreshGuard<'_>,
+    ) {
         if let Ok(mut state) = self.state.lock() {
             state.consecutive_failures = state.consecutive_failures.saturating_add(1);
             let wait = self.backoff_for(state.consecutive_failures);
             state.next_retry_at = Some(now + wait);
+            if forced {
+                state.last_forced_refresh = Some(now);
+            }
             state.last_error = Some(err.to_string());
             state.refreshing = false;
         }
@@ -218,11 +233,11 @@ impl CatalogCache {
                 let guard = RefreshGuard::new(self);
                 match loader() {
                     Ok(entries) => {
-                        let fresh = self.commit_success(entries, now(), guard)?;
+                        let fresh = self.commit_success(entries, now(), false, guard)?;
                         Ok(Self::filter_entries(&fresh, query))
                     }
                     Err(e) => {
-                        self.commit_failure(&e, now(), guard);
+                        self.commit_failure(&e, now(), false, guard);
                         Ok(Self::filter_entries(&stale, query))
                     }
                 }
@@ -231,11 +246,11 @@ impl CatalogCache {
                 let guard = RefreshGuard::new(self);
                 match loader() {
                     Ok(entries) => {
-                        let fresh = self.commit_success(entries, now(), guard)?;
+                        let fresh = self.commit_success(entries, now(), false, guard)?;
                         Ok(Self::filter_entries(&fresh, query))
                     }
                     Err(e) => {
-                        self.commit_failure(&e, now(), guard);
+                        self.commit_failure(&e, now(), false, guard);
                         Err(e)
                     }
                 }
@@ -285,6 +300,11 @@ impl CatalogCache {
                         .clone()
                         .unwrap_or_else(|| "索引暂不可用，请稍后重试".into()),
                 )
+            } else if state
+                .last_forced_refresh
+                .is_some_and(|last| current < last + self.base_backoff)
+            {
+                Action::Fail("LunaBeat 校验失败".into())
             } else {
                 state.refreshing = true;
                 Action::Refresh
@@ -297,9 +317,9 @@ impl CatalogCache {
             Action::Refresh => {
                 let guard = RefreshGuard::new(self);
                 match loader() {
-                    Ok(entries) => self.commit_success(entries, now(), guard),
+                    Ok(entries) => self.commit_success(entries, now(), true, guard),
                     Err(e) => {
-                        self.commit_failure(&e, now(), guard);
+                        self.commit_failure(&e, now(), true, guard);
                         Err(e)
                     }
                 }

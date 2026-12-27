@@ -56,11 +56,17 @@ async fn scan(
 async fn open_track(state: tauri::State<'_, Shared>, path: PathBuf) -> Result<Track, String> {
     let shared = state.inner().clone();
     work(move || {
-        shared
-            .lock()
-            .map_err(|_| anyhow::anyhow!("曲库忙"))?
-            .check(&path)?;
-        tags::read(&path, false)
+        {
+            shared
+                .lock()
+                .map_err(|_| anyhow::anyhow!("曲库忙"))?
+                .check(&path)?;
+        }
+        let opened = tags::read(&path, false)?;
+        if let Ok(mut library) = shared.lock() {
+            library.maybe_recover_pending(&path, &opened);
+        }
+        Ok(opened)
     })
     .await
 }

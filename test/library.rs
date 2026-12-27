@@ -487,20 +487,57 @@ fn library_cache_budget_and_eviction() -> anyhow::Result<()> {
         0
     );
 
-    // 3b. When budget headroom returns, normal scan(false) recovers Pending without full rebuild.
+    // 3b. Opening a Pending track on demand recovers its thumbnail when budget permits.
+    let pending_path = std::path::PathBuf::from(
+        &s3_reopen
+            .tracks
+            .iter()
+            .find(|t| t.cover_state == tags::CoverState::Pending)
+            .unwrap()
+            .path,
+    );
     reopened.max_bytes = total_full + 4096;
     reopened.reset_stats();
-    let s3_recovered = reopened.scan(false, |_, _| {})?;
-    assert_eq!(reopened.stats.parsed_tracks, 0);
+    let opened = tags::read(&pending_path, false)?;
+    reopened.maybe_recover_pending(&pending_path, &opened);
     assert_eq!(reopened.stats.thumbs_built, 1);
+    assert_eq!(reopened.stats.delta_appends, 1);
+
+    // 3c. Re-evict under tight budget, then delete another track to free space -> same scan(false)
+    //     recovers the Pending track without full rebuild.
+    lib.max_bytes = total_full - 1;
+    let _ = lib.scan(true, |_, _| {})?;
+    let mut del_lib = library::Library::with_paths(config.clone(), cache.clone(), total_full - 1);
+    let s_tight = del_lib.scan(false, |_, _| {})?;
+    let ready_to_delete = s_tight
+        .tracks
+        .iter()
+        .find(|t| t.cover_state == tags::CoverState::Ready)
+        .unwrap()
+        .path
+        .clone();
+    fs::remove_file(&ready_to_delete)?;
+    del_lib.reset_stats();
+    let s_after_del = del_lib.scan(false, |_, _| {})?;
+    assert_eq!(s_after_del.tracks.len(), count - 1);
+    assert_eq!(del_lib.stats.parsed_tracks, 0);
+    assert_eq!(del_lib.stats.thumbs_built, 1);
     assert_eq!(
-        s3_recovered
+        s_after_del
             .tracks
             .iter()
             .filter(|t| t.cover_state == tags::CoverState::Ready)
             .count(),
-        count
+        count - 1
     );
+    // Restore the deleted track for the remaining budget tests below.
+    let restore_png = make_cover_png(0)?;
+    write_synthetic_wav(
+        std::path::Path::new(&ready_to_delete),
+        "Song Restored",
+        "Artist",
+        Some(&restore_png),
+    )?;
 
     // 4. Slightly below metadata-only size: evicts thumbs first, then ONLY 1 metadata entry (not half!).
     lib.max_bytes = index_only - 1;
@@ -864,6 +901,7 @@ fn online_catalog_cache_concurrency_backoff_and_checksum() -> anyhow::Result<()>
     assert!(fetched.contains("New"));
 
     // Removed candidate after refresh -> explicit error, never returns another track.
+    advance(Duration::from_secs(11));
     let removed_err = hub
         .fetch_with(
             "lyrics/beta.ttml",
@@ -875,17 +913,41 @@ fn online_catalog_cache_concurrency_backoff_and_checksum() -> anyhow::Result<()>
     assert!(removed_err.to_string().contains("失效"));
 
     // Persistent checksum mismatch -> MUST fail, never skip verification!
+    advance(Duration::from_secs(11));
+    let persistent_loads = Arc::new(AtomicUsize::new(0));
     let mismatch_err = hub
         .fetch_with(
             "lyrics/other.ttml",
             now.clone(),
-            || Ok(vec![make_entry("Other", "lyrics/other.ttml", Some(sha(old_ttml)))]),
+            || {
+                persistent_loads.fetch_add(1, Ordering::SeqCst);
+                Ok(vec![make_entry("Other", "lyrics/other.ttml", Some(sha(old_ttml)))])
+            },
             |_| Ok(new_ttml.to_owned()),
         )
         .unwrap_err();
     assert!(mismatch_err.to_string().contains("校验失败"));
+    assert_eq!(persistent_loads.load(Ordering::SeqCst), 1);
+
+    // Even when the forced refresh SUCCEEDED, repeated clicks on a still-mismatched lyric
+    // within cooldown must NOT re-download the entire catalog!
+    advance(Duration::from_secs(5));
+    let throttled_err = hub
+        .fetch_with(
+            "lyrics/other.ttml",
+            now.clone(),
+            || {
+                persistent_loads.fetch_add(1, Ordering::SeqCst);
+                panic!("repeated checksum mismatch bypassed forced-refresh cooldown");
+            },
+            |_| Ok(new_ttml.to_owned()),
+        )
+        .unwrap_err();
+    assert!(throttled_err.to_string().contains("校验失败"));
+    assert_eq!(persistent_loads.load(Ordering::SeqCst), 1);
 
     // Known checksum cannot downgrade to unchecked (None) after refresh!
+    advance(Duration::from_secs(11));
     let downgrade_err = hub
         .fetch_with(
             "lyrics/other.ttml",
