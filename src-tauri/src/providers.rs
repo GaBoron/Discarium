@@ -1,8 +1,10 @@
+#[path = "qq.rs"]
+mod qq;
 use super::{Candidate, candidate, client, get, text};
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::blocking::{Client, RequestBuilder};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const RED: &str = "Apple Music / lrc.red";
 const UNISON: &str = "https://unison.betterlyrics.org";
@@ -43,12 +45,7 @@ pub fn parse(data: &Value, source: &str) -> Result<Vec<Candidate>> {
         RED => &data["hits"],
         "Unison" => &data["data"],
         "酷狗音乐" => &data["data"]["lists"],
-        "QQ音乐" => {
-            ensure!(data["req_1"]["code"] == 0, "QQ 音乐请求失败");
-            data.pointer("/req_1/data/body/song/list")
-                .or_else(|| data.pointer("/req_1/data/body/item_song"))
-                .context("QQ 音乐未返回曲目")?
-        }
+        "QQ音乐" => return qq::parse(data),
         _ => bail!("未知平台"),
     };
     Ok(rows
@@ -86,17 +83,7 @@ pub fn parse(data: &Value, source: &str) -> Result<Vec<Candidate>> {
                 text(&v["AlbumName"]),
                 number(&v["Duration"]),
             ),
-            _ => song(
-                text(&v["mid"]),
-                v["title"]
-                    .as_str()
-                    .filter(|name| !name.is_empty())
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| text(&v["name"])),
-                artists(&v["singer"]),
-                text(&v["album"]["name"]),
-                number(&v["interval"]),
-            ),
+            _ => None,
         })
         .take(25)
         .collect())
@@ -215,18 +202,7 @@ pub fn search(query: &str, source: &str) -> Result<Vec<Candidate>> {
         "酷狗音乐" => http
             .get("https://songsearch.kugou.com/song_search_v2?page=1&pagesize=25")
             .query(&[("keyword", query)]),
-        "QQ音乐" => http
-            .post("https://shu6.y.qq.com/cgi-bin/musicu.fcg")
-            .header("Origin", "https://y.qq.com")
-            .header("Referer", "https://y.qq.com/")
-            .json(&json!({
-                "comm":{"ct":19,"cv":1873,"uin":0},
-                "req_1":{
-                    "module":"music.search.SearchCgiService",
-                    "method":"DoSearchForQQMusicDesktop",
-                    "param":{"query":query,"num_per_page":20,"page_num":1,"search_type":0}
-                }
-            })),
+        "QQ音乐" => return qq::search(&http, query),
         _ => bail!("未知平台"),
     };
     parse(&json(request)?, source)
@@ -277,7 +253,18 @@ pub fn fetch(id: &str, source: &str) -> Result<String> {
             let v = json(
                 http.get("https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg")
                     .header("Referer", "https://y.qq.com/")
-                    .query(&[("songmid", id), ("format", "json"), ("g_tk", "5381")]),
+                    .query(&[
+                        (
+                            if id.bytes().all(|b| b.is_ascii_digit()) {
+                                "musicid"
+                            } else {
+                                "songmid"
+                            },
+                            id,
+                        ),
+                        ("format", "json"),
+                        ("g_tk", "5381"),
+                    ]),
             )?;
             decode(&text(&v["lyric"]))?
         }

@@ -214,3 +214,37 @@ fn provider_formats() -> anyhow::Result<()> {
     assert!(catalogs::lyrics("../x", "Apple Music / lrc.red").is_err());
     Ok(())
 }
+
+#[test]
+fn qq_variants() -> anyhow::Result<()> {
+    use catalogs::providers::parse;
+    use serde_json::json;
+    let row = json!({"songname":"<em>A</em>","songmid":"A1","albumname":"LP","grp":[{"id":9,"name":"B"},{"mid":"A1","name":"A"}]});
+    let suggestion =
+        json!({"data":{"song":{"itemlist":[{"mid":"A1","name":"Song","singer":"Solo"}]}}});
+    assert_eq!(parse(&suggestion, "QQ音乐")?[0].fields["artist"], "Solo");
+    for root in [
+        json!({"data":{"song":{"list":[row]}}}),
+        json!({"music.search.SearchCgiService.DoSearchForQQMusicMobile":{"code":0,"data":{"body":{"item_song":[row]}}}}),
+    ] {
+        let songs = parse(&root, "QQ音乐")?;
+        assert_eq!(songs.len(), 2);
+        assert_eq!(songs[0].fields["title"], "A");
+        assert_eq!(songs[0].fields["album"], "LP");
+        assert_eq!(songs[1].id.as_deref(), Some("9"));
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires QQ Music metadata service"]
+fn qq_live_search() -> anyhow::Result<()> {
+    let songs = online::search("晴天 周杰伦", "QQ音乐")?;
+    println!("{} matches", songs.len());
+    assert!(
+        songs
+            .iter()
+            .any(|s| s.fields["title"].contains("晴天") && s.fields["artist"].contains("周杰伦"))
+    );
+    Ok(())
+}
