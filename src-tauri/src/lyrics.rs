@@ -180,19 +180,50 @@ fn karaoke(line: &str, yrc: bool) -> Result<Line> {
 fn xml_lines(raw: &str, metadata: &mut Vec<(String, String)>) -> Result<Vec<Line>> {
     let xml = roxmltree::Document::parse(raw)?;
     ensure!(xml.root_element().has_tag_name("tt"), "无效 TTML");
-    let role = |node: roxmltree::Node, key: &str| {
+    let attr_local = |node: roxmltree::Node, key: &str| {
         node.attributes()
             .find(|a| a.name() == key)
             .map(|a| a.value().to_owned())
             .unwrap_or_default()
+    };
+    let is_role = |val: &str, names: &[&str]| {
+        let lower = val.to_ascii_lowercase();
+        names.iter().any(|n| lower == *n)
     };
     for node in xml.descendants().filter(|n| n.has_tag_name("meta")) {
         if let (Some(key), Some(value)) = (node.attribute("key"), node.attribute("value")) {
             metadata.push((key.into(), value.into()));
         }
     }
+    // Collect Apple Music / lrc.red linked <translations> and <transliterations> by `for` key.
+    let mut linked_translations = std::collections::HashMap::<String, String>::new();
+    let mut linked_romans = std::collections::HashMap::<String, String>::new();
+    for node in xml.descendants().filter(|n| n.has_tag_name("text")) {
+        let target_key = attr_local(node, "for");
+        if target_key.is_empty() {
+            continue;
+        }
+        let value: String = node
+            .descendants()
+            .filter(|n| n.is_text() || n.has_tag_name("br"))
+            .map(|n| if n.is_text() { n.text().unwrap_or_default() } else { "\n" })
+            .collect();
+        let trimmed = value.trim().to_owned();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if node.ancestors().any(|a| a.has_tag_name("translation")) {
+            linked_translations.entry(target_key).or_insert(trimmed);
+        } else if node.ancestors().any(|a| a.has_tag_name("transliteration")) {
+            linked_romans.entry(target_key).or_insert(trimmed);
+        }
+    }
     let mut lines = vec![];
     for p in xml.descendants().filter(|n| n.has_tag_name("p")) {
+        let p_role = attr_local(p, "role");
+        if is_role(&p_role, &["x-credit", "translation", "x-translation", "romanization", "transliteration", "x-roman"]) {
+            continue;
+        }
         let mut cues = [Line::default(), Line::default()];
         for n in p
             .descendants()
@@ -211,15 +242,21 @@ fn xml_lines(raw: &str, metadata: &mut Vec<(String, String)>) -> Result<Vec<Line
                     .take_while(|v| *v != p)
                     .filter(|v| v.is_element())
             };
-            let bg = role(p, "role") == "x-bg" || parents().any(|v| role(v, "role") == "x-bg");
+            let bg = is_role(&p_role, &["x-bg", "background"])
+                || parents().any(|v| is_role(&attr_local(v, "role"), &["x-bg", "background"]));
             let cue = &mut cues[bg as usize];
             cue.bg = bg;
-            cue.duet = role(p, "agent") == "v2";
-            if parents().any(|v| role(v, "role") == "x-translation") {
+            cue.duet = attr_local(p, "agent") == "v2";
+            if parents().any(|v| is_role(&attr_local(v, "role"), &["x-translation", "translation"])) {
                 cue.translation.push_str(text);
                 continue;
             }
-            if parents().any(|v| role(v, "role") == "x-roman") {
+            if parents().any(|v| {
+                is_role(
+                    &attr_local(v, "role"),
+                    &["x-roman", "romanization", "transliteration", "x-rt", "x-rt-before", "x-rt-after"],
+                )
+            }) {
                 cue.roman.push_str(text);
                 continue;
             }
@@ -241,6 +278,19 @@ fn xml_lines(raw: &str, metadata: &mut Vec<(String, String)>) -> Result<Vec<Line
                 start: time("begin")?,
                 end: time("end")?,
             });
+        }
+        let p_key = attr_local(p, "key");
+        if !p_key.is_empty() {
+            if cues[0].translation.is_empty()
+                && let Some(tr) = linked_translations.get(&p_key)
+            {
+                cues[0].translation = tr.clone();
+            }
+            if cues[0].roman.is_empty()
+                && let Some(rm) = linked_romans.get(&p_key)
+            {
+                cues[0].roman = rm.clone();
+            }
         }
         lines.extend(cues.into_iter().filter(|l| !l.words.is_empty()));
     }
