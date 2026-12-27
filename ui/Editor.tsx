@@ -37,6 +37,12 @@ export function Editor({
 }) {
   const [tab, setTab] = useState(0);
   const [direction, setDirection] = useState(1);
+  // A new track comes from the library on the left. Tab changes follow the tab order.
+  const [previousPath, remember] = useState(draft.path);
+  if (previousPath !== draft.path) {
+    remember(draft.path);
+    setDirection(-1);
+  }
   const change = (k: string, v: string) =>
     update({ ...draft, fields: { ...draft.fields, [k]: v } });
   async function pick(image: boolean) {
@@ -83,23 +89,32 @@ export function Editor({
               <PenLine />
             </span>
           </button>
-          <div className="grow">
-            <h1 title={title(draft)}>{title(draft)}</h1>
-            <p>
-              {draft.fields.artist || tr("未知歌手")} ·{" "}
-              {draft.fields.album || tr("未知专辑")}
-            </p>
-            <div className="info">
-              <strong>{ext}</strong>
-              {[
-                duration(draft.seconds),
-                draft.hz ? draft.hz / 1000 + " kHz" : "",
-                draft.bitrate ? draft.bitrate + " kbps" : "",
-                mb(draft.size),
-              ]
-                .filter(Boolean)
-                .join("  ·  ")}
-            </div>
+          <div className="grow track-heading">
+            <AnimatePresence mode="popLayout" initial={false}>
+              <motion.div
+                key={draft.path}
+                initial={{ x: "-100%" }}
+                animate={{ x: "0%" }}
+                exit={{ x: "100%" }}
+              >
+                <h1 title={title(draft)}>{title(draft)}</h1>
+                <p>
+                  {draft.fields.artist || tr("未知歌手")} ·{" "}
+                  {draft.fields.album || tr("未知专辑")}
+                </p>
+                <div className="info">
+                  <strong>{ext}</strong>
+                  {[
+                    duration(draft.seconds),
+                    draft.hz ? draft.hz / 1000 + " kHz" : "",
+                    draft.bitrate ? draft.bitrate + " kbps" : "",
+                    mb(draft.size),
+                  ]
+                    .filter(Boolean)
+                    .join("  ·  ")}
+                </div>
+              </motion.div>
+            </AnimatePresence>
           </div>
         </div>
         <nav>
@@ -118,7 +133,7 @@ export function Editor({
           <AnimatePresence initial={false} mode="popLayout" custom={direction}>
             <motion.div
               className="scroll panel"
-              key={tab}
+              key={draft.path + "-" + tab}
               initial={{ x: direction * 100 + "%" }}
               animate={{ x: "0%" }}
               variants={{ leave: (d: number) => ({ x: -d * 100 + "%" }) }}

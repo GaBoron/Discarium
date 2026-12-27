@@ -169,47 +169,57 @@ export function Lookup({
                 {tr("搜索")}
               </button>
             </form>
-            <div className="scroll">
-              {!results ? (
-                <p>
-                  {busy
-                    ? tr("正在搜索…")
-                    : tr(
-                        "输入歌名、歌手或专辑名。点击搜索后向所选平台发送关键词，全部来源会同时查询所有列出的平台。",
-                      )}
-                </p>
-              ) : !results.length ? (
-                <p>{tr("未找到匹配曲目，请更换关键词或平台")}</p>
-              ) : (
-                results.map((c, i) => (
-                  <motion.button
-                    className="row"
-                    key={i}
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: Math.min(i, 8) * 0.024 }}
-                    disabled={busy}
-                    onClick={() => (lyrics ? preview(c) : choose(c, false))}
-                  >
-                    <Cover path={c.fields.title} src={c.image} />
-                    <span className="grow">
-                      <b>{c.fields.title}</b>
-                      <small>
-                        {tr(c.source)} · {c.fields.artist} · {c.fields.album}
-                      </small>
-                    </span>
-                    <small>{duration(c.seconds)}</small>
-                  </motion.button>
-                ))
-              )}
-            </div>
+            <AnimatePresence initial={false} mode="wait">
+              <motion.div
+                className="scroll"
+                key={results ? "results" : busy ? "loading" : "help"}
+                initial={{ y: 8, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: -8, opacity: 0 }}
+                transition={{ duration: 0.14 }}
+              >
+                {!results ? (
+                  <p>
+                    {busy
+                      ? tr("正在搜索…")
+                      : tr(
+                          "输入歌名、歌手或专辑名。点击搜索后向所选平台发送关键词，全部来源会同时查询所有列出的平台。",
+                        )}
+                  </p>
+                ) : !results.length ? (
+                  <p>{tr("未找到匹配曲目，请更换关键词或平台")}</p>
+                ) : (
+                  results.map((c, i) => (
+                    <motion.button
+                      className="row"
+                      key={i}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: Math.min(i, 8) * 0.024 }}
+                      disabled={busy}
+                      onClick={() => (lyrics ? preview(c) : choose(c, false))}
+                    >
+                      <Cover path={c.fields.title} src={c.image} />
+                      <span className="grow">
+                        <b>{c.fields.title}</b>
+                        <small>
+                          {tr(c.source)} · {c.fields.artist} · {c.fields.album}
+                        </small>
+                      </span>
+                      <small>{duration(c.seconds)}</small>
+                    </motion.button>
+                  ))
+                )}
+              </motion.div>
+            </AnimatePresence>
           </motion.div>
         ) : lyrics ? (
           <motion.div
             key="preview"
             className="column"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
+            initial={{ x: 42, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 42, opacity: 0 }}
           >
             <div className="line">
               <button onClick={() => setCandidate(undefined)}>
@@ -326,7 +336,18 @@ export function Lookup({
           </motion.div>
         )}
       </AnimatePresence>
-      {error && <p className="error lookup-error">{error}</p>}
+      <AnimatePresence>
+        {error && (
+          <motion.p
+            className="error lookup-error"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+          >
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </Sheet>
   );
 }

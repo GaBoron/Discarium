@@ -996,3 +996,17 @@ body {
 :lang(en) .sheet.confirm h2 {
   line-height: 1.35;
 }
+
+.track-heading {
+  position: relative;
+  overflow: clip;
+}
+.search:has(.menu) {
+  z-index: 8;
+}
+.picker .menu {
+  width: max-content;
+}
+.sheet.confirm header button {
+  flex-shrink: 0;
+}

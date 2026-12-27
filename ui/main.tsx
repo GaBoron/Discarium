@@ -229,16 +229,31 @@ function App() {
             <AudioLines />
             <b>Discarium</b>
             <div className="grow" data-tauri-drag-region />
-            {busy && progress[1] > 0 && <small>{progress.join(" / ")}</small>}
-            {!!lib.warnings.length && (
-              <button
-                title={tr("查看扫描提示")}
-                onClick={() => show("folders")}
-              >
-                <TriangleAlert />
-                {lib.warnings.length}
-              </button>
-            )}
+            <AnimatePresence>
+              {busy && progress[1] > 0 && (
+                <motion.small
+                  key="progress"
+                  initial={{ opacity: 0, x: 10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 10 }}
+                >
+                  {progress.join(" / ")}
+                </motion.small>
+              )}
+              {!!lib.warnings.length && (
+                <motion.button
+                  key="warnings"
+                  initial={{ opacity: 0, x: 10 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 10 }}
+                  title={tr("查看扫描提示")}
+                  onClick={() => show("folders")}
+                >
+                  <TriangleAlert />
+                  {lib.warnings.length}
+                </motion.button>
+              )}
+            </AnimatePresence>
             <div className="window">
               <button title={tr("最小化")} onClick={() => win.minimize()}>
                 <Minus />
@@ -254,60 +269,72 @@ function App() {
               </button>
             </div>
           </header>
-          {draft ? (
-            <div className="column" inert={busy || writing}>
-              <Editor
-                draft={draft}
-
-                update={(t) => {
-                  ++serial.current;
-                  update((current) => (current?.path === t.path ? t : current));
-                }}
-                report={report}
-                dirty={dirty}
-                save={() => {
-                  ++serial.current;
-                  show("save");
-                }}
-                undo={() => update(track)}
-                studio={launchStudio}
-                makeLyrics={() => {
-                  ++serial.current;
-                  show("timing");
-                }}
-                lookup={(lyrics) => {
-                  ++serial.current;
-                  show(lyrics ? "lyrics" : "lookup");
-                }}
-              />
-            </div>
-          ) : (
-            <motion.div
-              className="empty"
-              initial={{ scale: 0.89, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-            >
-              <div className="record">
-                <Disc3 className={busy ? "spin" : ""} />
-              </div>
-              <h2>{busy ? tr("正在扫描音乐") : tr("把音乐带到这里")}</h2>
-              <p>
-                {busy
-                  ? progress[1]
-                    ? tr("已处理 ") + progress.join(" / ") + tr(" 首")
-                    : tr("正在读取曲目标签与封面")
-                  : tr("添加存放音乐的文件夹，开始整理标签和封面。")}
-              </p>
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() => scan(true)}
+          <AnimatePresence mode="wait" initial={false}>
+            {draft ? (
+              <motion.div
+                key="editor"
+                className="column"
+                inert={busy || writing}
+                initial={{ x: "-100%" }}
+                animate={{ x: "0%" }}
+                exit={{ x: "-100%" }}
               >
-                <FolderPlus />
-                {tr("添加文件夹")}
-              </button>
-            </motion.div>
-          )}
+                <Editor
+                  draft={draft}
+                  update={(t) => {
+                    ++serial.current;
+                    update((current) =>
+                      current?.path === t.path ? t : current,
+                    );
+                  }}
+                  report={report}
+                  dirty={dirty}
+                  save={() => {
+                    ++serial.current;
+                    show("save");
+                  }}
+                  undo={() => update(track)}
+                  studio={launchStudio}
+                  makeLyrics={() => {
+                    ++serial.current;
+                    show("timing");
+                  }}
+                  lookup={(lyrics) => {
+                    ++serial.current;
+                    show(lyrics ? "lyrics" : "lookup");
+                  }}
+                />
+              </motion.div>
+            ) : (
+              <motion.div
+                key="empty"
+                exit={{ scale: 0.9, opacity: 0 }}
+                className="empty"
+                initial={{ scale: 0.89, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+              >
+                <div className="record">
+                  <Disc3 className={busy ? "spin" : ""} />
+                </div>
+                <h2>{busy ? tr("正在扫描音乐") : tr("把音乐带到这里")}</h2>
+                <p>
+                  {busy
+                    ? progress[1]
+                      ? tr("已处理 ") + progress.join(" / ") + tr(" 首")
+                      : tr("正在读取曲目标签与封面")
+                    : tr("添加存放音乐的文件夹，开始整理标签和封面。")}
+                </p>
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => scan(true)}
+                >
+                  <FolderPlus />
+                  {tr("添加文件夹")}
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </article>
         <AnimatePresence>
           {panel === "folders" && (

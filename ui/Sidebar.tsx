@@ -95,11 +95,20 @@ export function Sidebar({
             value={q}
             onChange={(e) => query(e.target.value)}
           />
-          {q && (
-            <button onClick={() => query("")}>
-              <X />
-            </button>
-          )}
+          <AnimatePresence>
+            {q && (
+              <motion.button
+                aria-label={tr("清空")}
+                initial={{ width: 0, opacity: 0, scale: 0.7 }}
+                animate={{ width: 24, opacity: 1, scale: 1 }}
+                exit={{ width: 0, opacity: 0, scale: 0.7 }}
+                style={{ padding: 0 }}
+                onClick={() => query("")}
+              >
+                <X />
+              </motion.button>
+            )}
+          </AnimatePresence>
         </label>
         <button
           title={tr("筛选")}
@@ -115,6 +124,7 @@ export function Sidebar({
               initial={{ scale: 0.84, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.84, opacity: 0 }}
+              style={{ transformOrigin: "calc(100% - 19px) top" }}
               onMouseLeave={() => toggle(false)}
             >
               {labels.map((v, i) => (
@@ -241,15 +251,21 @@ export function Sidebar({
             </motion.button>
           ))}
         </AnimatePresence>
-        {!results.length && (
-          <p>
-            {busy
-              ? tr("正在读取音乐文件…")
-              : !tracks.length
-                ? tr("还没有可编辑的歌曲")
-                : tr("没有符合条件的歌曲")}
-          </p>
-        )}
+        <AnimatePresence>
+          {!results.length && (
+            <motion.p
+              initial={{ x: -14, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: -14, opacity: 0 }}
+            >
+              {busy
+                ? tr("正在读取音乐文件…")
+                : !tracks.length
+                  ? tr("还没有可编辑的歌曲")
+                  : tr("没有符合条件的歌曲")}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </motion.div>
       <AnimatePresence>
         {multi && (
