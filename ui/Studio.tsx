@@ -9,28 +9,32 @@ import {
   Redo2,
   Plus,
   Trash2,
-  Scissors,
-  Combine,
+  SlidersHorizontal,
+  History,
+  Search,
   Download,
   AudioLines,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { text as tr, message } from "./locale";
-import { api, title, type Track } from "./model";
+import { title, type Track } from "./model";
 import { parseLyrics, renderLyrics, type Cue } from "./lyrics";
 import {
   history,
   replaceCue,
   updateWord,
   newCue,
-  segment,
   shift,
   stamp,
   wordsOf,
   type Score,
 } from "./score";
 import { clock } from "./lrc";
-import { Sheet } from "./parts";
+import { Lookup } from "./Lookup";
+import { ScoreHistory } from "./ScoreHistory";
+import { CueTools } from "./CueTools";
+import { ImportText } from "./ImportText";
+import { StudioOptions, loadKeys, keyName } from "./StudioOptions";
 import { ConvertLyrics } from "./ConvertLyrics";
 import { Transport } from "./Transport";
 import "./studio.css";
@@ -56,7 +60,15 @@ export function Studio({
   });
   const { line, word, lines } = now;
   const cue = lines[line];
-  const token = cue?.words[word];
+  const [snapshots, view] = useState(false);
+  const [search, lookup] = useState(false);
+  const [options, configure] = useState(false);
+  const [keys, rebind] = useState(loadKeys);
+  const metadata = now.metadata ?? [
+    ["musicName", title(track)],
+    ["artists", track.fields.artist || ""],
+    ["album", track.fields.album || ""],
+  ];
   const [error, report] = useState("");
   const [input, write] = useState<string>();
   const [jump, seek] = useState<{ ms: number }>();
@@ -87,14 +99,18 @@ export function Studio({
   }, [line, lines.length]);
   async function read(text: string, first = false) {
     if (!text.trim()) {
-      write("");
+      if (!first) write("");
       return;
     }
     lastMarked.current = undefined;
     lock(true);
     try {
       const doc = await parseLyrics(text);
-      const score = { ...blank, lines: doc.lines };
+      const score = {
+        ...blank,
+        lines: doc.lines,
+        metadata: doc.metadata?.length ? doc.metadata : undefined,
+      };
       dispatch({ type: first ? "load" : "edit", score });
       write(undefined);
       report("");
@@ -113,7 +129,7 @@ export function Studio({
     if (missing !== -1) return report(tr("存在未打点的行"));
     lock(true);
     try {
-      const value = await renderLyrics(lines, "TTML");
+      const value = await renderLyrics(lines, "TTML", metadata);
       apply(value);
     } catch (e) {
       report(message(e));
@@ -125,11 +141,12 @@ export function Studio({
     const copy = lines.slice();
     const index = cue ? line + 1 : 0;
     copy.splice(index, 0, newCue());
-    edit({ lines: copy, line: index, word: 0 });
+    edit({ ...now, lines: copy, line: index, word: 0 });
   }
   function remove() {
     const copy = lines.filter((_, i) => i !== line);
     edit({
+      ...now,
       lines: copy,
       line: Math.max(0, Math.min(line, copy.length - 1)),
       word: 0,
@@ -151,12 +168,13 @@ export function Studio({
     if (start == null || ms <= start) return report(tr("请检查起止时间"));
     edit({ ...updateWord(selected, { end: ms }), line, word });
   }
-  const missing = lines.findIndex((c) =>
-    c.words.some((w) => !w.text.trim() || w.start == null),
-  );
-  function split() {
-    const units = wordsOf(cue).match(/[A-Za-z0-9'’]+\s*|\S\s*/gu);
-    if (units) edit(segment(now, units));
+  const unfinished = (w: Cue["words"][number]) =>
+    (!w.text.trim() && !w.rest) || w.start == null;
+  const missing = lines.findIndex((c) => c.words.some(unfinished));
+  function redo() {
+    lastMarked.current = undefined;
+    report("");
+    dispatch({ type: "redo" });
   }
   return (
     <section className="studio column">
@@ -167,6 +185,15 @@ export function Studio({
         <AudioLines />
         <b>{title(track)}</b>
         <div className="grow" data-tauri-drag-region />
+        <button onClick={() => view(true)} aria-label={tr("打轴历史")}>
+          <History />
+        </button>
+        <button
+          onClick={() => configure(true)}
+          aria-label={tr("歌词信息与快捷键")}
+        >
+          <SlidersHorizontal />
+        </button>
         <button
           disabled={!past.length}
           onClick={undo}
@@ -176,7 +203,7 @@ export function Studio({
         </button>
         <button
           disabled={!future.length}
-          onClick={() => dispatch({ type: "redo" })}
+          onClick={redo}
           aria-label={tr("重做")}
         >
           <Redo2 />
@@ -213,7 +240,16 @@ export function Studio({
             <b className="grow">
               {tr("歌词文本")} · {lines.length}
             </b>
-            <button onClick={() => write("")}>{tr("导入文本")}</button>
+            <button
+              aria-label={tr("搜索歌词")}
+              disabled={busy}
+              onClick={() => lookup(true)}
+            >
+              <Search />
+            </button>
+            <button disabled={busy} onClick={() => write("")}>
+              {tr("导入文本")}
+            </button>
             <button onClick={insert} aria-label={tr("插入一行")}>
               <Plus />
             </button>
@@ -235,6 +271,7 @@ export function Studio({
                   <b>{wordsOf(c) || tr("未填写")}</b>
                   {c.translation && <small>{c.translation}</small>}
                 </span>
+                {c.bg && <small>BG</small>}
                 {c.duet && <small>V2</small>}
               </button>
             ))}
@@ -288,58 +325,12 @@ export function Studio({
                         w.start != null && seek({ ms: w.start })
                       }
                     >
-                      {w.text || tr("未填写")}
+                      {w.rest ? tr("空拍") : w.text || tr("未填写")}
                       <small>{showTime(w.start)}</small>
                     </button>
                   ))}
                 </div>
-                <div className="line boundaries">
-                  <label className="grow">
-                    {tr("选中文字")}
-                    <input
-                      value={token.text}
-                      onChange={(e) =>
-                        edit(updateWord(now, { text: e.target.value }))
-                      }
-                    />
-                  </label>
-                  {(["start", "end"] as const).map((key) => (
-                    <label key={key}>
-                      {tr(key === "start" ? "开始" : "结束")} · ms
-                      <input
-                        type="number"
-                        step={10}
-                        min={0}
-                        placeholder="—"
-                        value={token[key] ?? ""}
-                        onChange={(e) =>
-                          edit(
-                            updateWord(now, {
-                              [key]:
-                                e.target.value === ""
-                                  ? null
-                                  : Math.max(
-                                      0,
-                                      Math.round(e.target.valueAsNumber),
-                                    ),
-                            }),
-                          )
-                        }
-                      />
-                    </label>
-                  ))}
-                  <button onClick={split} aria-label={tr("重新分词")}>
-                    <Scissors />
-                    {tr("分词")}
-                  </button>
-                  <button
-                    disabled={cue.words.length < 2}
-                    onClick={() => edit(segment(now, [wordsOf(cue)]))}
-                    aria-label={tr("合并为一行")}
-                  >
-                    <Combine />
-                  </button>
-                </div>
+                <CueTools score={now} edit={edit} />
                 <div className="fields secondary">
                   <label>
                     {tr("翻译")}
@@ -360,10 +351,22 @@ export function Studio({
                 </div>
               </>
             ) : (
-              <button className="pale" onClick={insert}>
-                <Plus />
-                {tr("插入一行")}
-              </button>
+              <div className="empty-score">
+                <AudioLines />
+                <h2>{tr("制作歌词")}</h2>
+                <div className="line">
+                  <button className="primary" onClick={() => write("")}>
+                    {tr("导入文本")}
+                  </button>
+                  <button disabled={busy} onClick={() => lookup(true)}>
+                    {tr("搜索歌词")}
+                  </button>
+                  <button className="pale" onClick={insert}>
+                    <Plus />
+                    {tr("插入一行")}
+                  </button>
+                </div>
+              </div>
             )}
           </div>
           <div className="line status-strip">
@@ -373,18 +376,13 @@ export function Studio({
               </button>
             ) : (
               <small className="grow">
-                {tr("空格播放或暂停 · 双击定位 · 方向键微调")}
+                {keyName(keys.play)} · {tr("播放或暂停")}　{tr("双击定位")}
               </small>
             )}
             {missing !== -1 && (
               <button
                 onClick={() =>
-                  select(
-                    missing,
-                    lines[missing].words.findIndex(
-                      (w) => !w.text.trim() || w.start == null,
-                    ),
-                  )
+                  select(missing, lines[missing].words.findIndex(unfinished))
                 }
               >
                 {tr("下一处未完成")}
@@ -398,6 +396,12 @@ export function Studio({
             adjust={(key, ms) => edit(updateWord(now, { [key]: ms }))}
             mark={mark}
             finish={finish}
+            keys={keys}
+            lines={lines}
+            redo={redo}
+            step={(delta) => {
+              if (lines[line + delta]) select(line + delta);
+            }}
             undo={undo}
             jump={jump}
           />
@@ -405,52 +409,58 @@ export function Studio({
       </div>
       {exporting && (
         <ConvertLyrics
-          score={{ format: tr("制作歌词"), lines }}
+          score={{ format: tr("制作歌词"), lines, metadata }}
           close={() => setExporting(false)}
         />
       )}
+      {search && (
+        <Lookup
+          lyrics
+          draft={track}
+          close={() => lookup(false)}
+          apply={(t) => void read(t.fields.lyrics)}
+        />
+      )}
+      {snapshots && (
+        <ScoreHistory
+          score={now}
+          path={track.path}
+          close={() => view(false)}
+          restore={(s) => {
+            edit(s);
+            view(false);
+          }}
+        />
+      )}
+      {options && (
+        <StudioOptions
+          metadata={metadata}
+          keys={keys}
+          close={() => configure(false)}
+          save={(tags, bindings) => {
+            localStorage.setItem("timingKeys", JSON.stringify(bindings));
+            rebind(bindings);
+            if (JSON.stringify(tags) !== JSON.stringify(metadata))
+              edit({ ...now, metadata: tags });
+            configure(false);
+          }}
+        />
+      )}
       {input !== undefined && (
-        <Sheet
-          title={tr("导入文本")}
+        <ImportText
+          initial={input}
+          error={error}
+          busy={busy}
+          read={read}
+          apply={(lines) => {
+            edit({ ...blank, lines });
+            write(undefined);
+          }}
           close={() => {
             write(undefined);
             report("");
           }}
-        >
-          <p>
-            {tr("支持粘贴分行文本或带时间轴的歌词，导入将替换当前工作区。")}
-          </p>
-          <textarea
-            className="timing-text"
-            autoFocus
-            value={input}
-            placeholder={tr("输入或粘贴歌词，每行一句")}
-            onChange={(e) => write(e.target.value)}
-          />
-          {error && <p className="error">{error}</p>}
-          <footer>
-            <button
-              onClick={() =>
-                api
-                  .pick(false)
-                  .then((v) => {
-                    if (v != null) write(v);
-                  })
-                  .catch((e) => report(message(e)))
-              }
-            >
-              {tr("打开文件")}
-            </button>
-            <div className="grow" />
-            <button
-              className="primary"
-              disabled={busy || !input.trim()}
-              onClick={() => read(input)}
-            >
-              {tr("开始打点")}
-            </button>
-          </footer>
-        </Sheet>
+        />
       )}
     </section>
   );

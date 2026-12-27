@@ -68,3 +68,15 @@ fn subtitle_and_voice_exports() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn metadata_roundtrip() -> anyhow::Result<()> {
+    let tags = vec![
+        ("artists".into(), "A & \"B\"".into()),
+        ("artists".into(), "C".into()),
+        ("musicName".into(), "<Test>".into()),
+    ];
+    let raw = lyrics::render_with_metadata(&parse("[00:01]A")?.lines, "TTML", &tags)?;
+    assert_eq!(parse(&raw)?.metadata, tags);
+    Ok(())
+}

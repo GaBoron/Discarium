@@ -101,3 +101,62 @@ test("word timing advances without mutating undo snapshots", () => {
   assert.equal(moved.lines[0].words[0].start, 1200);
   assert.equal(moved.lines[1].words[0].start, null);
 });
+
+import {
+  annotated,
+  moveWord,
+  splitWord,
+  joinWord,
+  arrange,
+} from "../ui/score.ts";
+test("annotated imports keep both voices, secondary text and custom word breaks", () => {
+  const [cue] = annotated("<>A/B|one|two", "both", false, "|", "/", true);
+  assert.ok(cue.bg && cue.duet);
+  assert.equal(cue.translation, "two");
+  assert.equal(cue.roman, "one");
+  assert.deepEqual(
+    cue.words.map((w) => w.text),
+    ["A", "B"],
+  );
+  assert.equal(
+    annotated("A\nT\nB\nU", "translation", true, "|", "/", false)[1]
+      .translation,
+    "U",
+  );
+});
+test("local splits, moves, line breaks and merges preserve timing slots and project metadata", () => {
+  const cue = newCue("AB");
+  cue.words[0] = { text: "AB", start: 100, end: 300 };
+  const s = { lines: [cue], word: 0, line: 0, metadata: [["artists", "B"]] };
+  const split = splitWord(s, 1);
+  const moved = moveWord(split, -1);
+  assert.equal(wordsOf(moved.lines[0]), "BA");
+  assert.equal(moved.lines[0].words[0].start, 100);
+  assert.deepEqual(joinWord({ ...split, word: 0 }), s);
+  const broken = arrange(split, "break");
+  assert.equal(broken.lines[1].words[0].start, 200);
+  assert.equal(arrange(broken, "copy").lines[2].words[0].start, null);
+  assert.deepEqual(arrange({ ...broken, line: 0 }, "join").lines, split.lines);
+  assert.equal(cue.words[0].text, "AB");
+});
+
+import { spectrum } from "../ui/spectrum.ts";
+test("spectrum maps a 750 Hz test signal to bin 16 and silence to zero", () => {
+  const signal = Float32Array.from({ length: 256 }, (_, i) =>
+    Math.sin((2 * Math.PI * i * 750) / 12000),
+  );
+  const bins = spectrum(signal, 0);
+  assert.equal(bins.indexOf(Math.max(...bins)), 16);
+  assert.ok(!spectrum(signal, 256).some(Boolean));
+});
+
+test("explicit releases and annotated rests leave gaps", () => {
+  const lines = annotated("A^/B", "single", false, "|", "/", false, true);
+  assert.equal(lines[0].words[1].rest, true);
+  const score = { line: 0, word: 0, lines };
+  const marked = stamp(stamp(stamp(score, 100), 200), 350);
+  assert.equal(marked.lines[0].words[0].end, 200);
+  assert.equal(marked.lines[0].words[2].start, 350);
+  const released = stamp({ ...marked, word: 1 }, 250);
+  assert.equal(released.lines[0].words[0].end, 200);
+});

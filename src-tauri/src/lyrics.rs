@@ -20,6 +20,7 @@ pub struct Word {
 #[derive(Serialize)]
 pub struct Document {
     pub format: &'static str,
+    pub metadata: Vec<(String, String)>,
     pub lines: Vec<Line>,
 }
 fn single(text: &str, start: Option<u64>, end: Option<u64>) -> Line {
@@ -176,7 +177,7 @@ fn karaoke(line: &str, yrc: bool) -> Result<Line> {
     })
 }
 
-fn xml_lines(raw: &str) -> Result<Vec<Line>> {
+fn xml_lines(raw: &str, metadata: &mut Vec<(String, String)>) -> Result<Vec<Line>> {
     let xml = roxmltree::Document::parse(raw)?;
     ensure!(xml.root_element().has_tag_name("tt"), "无效 TTML");
     let role = |node: roxmltree::Node, key: &str| {
@@ -185,6 +186,11 @@ fn xml_lines(raw: &str) -> Result<Vec<Line>> {
             .map(|a| a.value().to_owned())
             .unwrap_or_default()
     };
+    for node in xml.descendants().filter(|n| n.has_tag_name("meta")) {
+        if let (Some(key), Some(value)) = (node.attribute("key"), node.attribute("value")) {
+            metadata.push((key.into(), value.into()));
+        }
+    }
     let mut lines = vec![];
     for p in xml.descendants().filter(|n| n.has_tag_name("p")) {
         let mut cues = [Line::default(), Line::default()];
@@ -205,7 +211,7 @@ fn xml_lines(raw: &str) -> Result<Vec<Line>> {
                     .take_while(|v| *v != p)
                     .filter(|v| v.is_element())
             };
-            let bg = parents().any(|v| role(v, "role") == "x-bg");
+            let bg = role(p, "role") == "x-bg" || parents().any(|v| role(v, "role") == "x-bg");
             let cue = &mut cues[bg as usize];
             cue.bg = bg;
             cue.duet = role(p, "agent") == "v2";
@@ -265,8 +271,9 @@ fn subtitles(raw: &str) -> Result<Vec<Line>> {
 pub fn parse(raw: &str) -> Result<Document> {
     let raw = raw.trim_start_matches('\u{feff}').trim();
     let format = detect(raw);
+    let mut metadata = vec![];
     let mut lines = match format {
-        "TTML" => xml_lines(raw)?,
+        "TTML" => xml_lines(raw, &mut metadata)?,
         "SRT" => subtitles(raw)?,
         "WebVTT" => {
             let mut rows = subtitles(raw.split_once('\n').context("无效 SRT")?.1.trim())?;
@@ -298,7 +305,11 @@ pub fn parse(raw: &str) -> Result<Document> {
     if format == "LRC" {
         lines.sort_by_key(|l| l.words[0].start)
     }
-    Ok(Document { format, lines })
+    Ok(Document {
+        format,
+        lines,
+        metadata,
+    })
 }
 
 fn stamp(t: u64) -> String {
@@ -347,6 +358,13 @@ fn ass_clock(t: u64) -> String {
 }
 
 pub fn render(lines: &[Line], target: &str) -> Result<String> {
+    render_with_metadata(lines, target, &[])
+}
+pub fn render_with_metadata(
+    lines: &[Line],
+    target: &str,
+    metadata: &[(String, String)],
+) -> Result<String> {
     ensure!(
         !lines.is_empty() && lines.iter().all(|l| !l.words.is_empty()),
         "请先添加歌词行"
@@ -484,9 +502,27 @@ pub fn render(lines: &[Line], target: &str) -> Result<String> {
     if target != "TTML" {
         return Ok(body);
     }
+    let attr = |s: &str| {
+        escape(s)
+            .replace('"', "&quot;")
+            .replace('\n', "&#10;")
+            .replace('\r', "&#13;")
+            .replace('\t', "&#9;")
+    };
+    let tags: String = metadata
+        .iter()
+        .filter(|(k, v)| !k.trim().is_empty() && !v.is_empty())
+        .map(|(key, value)| {
+            format!(
+                r#"<amll:meta key="{}" value="{}"/>"#,
+                attr(key),
+                attr(value)
+            )
+        })
+        .collect();
     Ok(format!(
-        r#"<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
-<head><metadata><ttm:agent xml:id="v1" type="person"/><ttm:agent xml:id="v2" type="person"/></metadata></head>
+        r#"<tt xmlns:amll="http://www.example.com/ns/amll" xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+<head><metadata>{tags}<ttm:agent xml:id="v1" type="person"/><ttm:agent xml:id="v2" type="person"/></metadata></head>
 <body><div>
 {body}
 </div></body></tt>"#

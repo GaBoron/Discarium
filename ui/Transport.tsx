@@ -4,10 +4,15 @@ import { text as tr, message } from "./locale";
 import { api, type Track } from "./model";
 import type { Cue } from "./lyrics";
 import { clock } from "./lrc";
+import { chord, keyName, type Bindings } from "./StudioOptions";
 import { Timeline } from "./Timeline";
 
 export function Transport({
   track,
+  keys,
+  lines,
+  step,
+  redo,
   cue,
   mark,
   finish,
@@ -17,6 +22,10 @@ export function Transport({
   adjust,
 }: {
   track: Track;
+  keys: Bindings;
+  lines: Cue[];
+  step: (delta: number) => void;
+  redo: () => void;
   cue?: Cue;
   mark: (ms: number) => void;
   finish: (ms: number) => void;
@@ -31,6 +40,8 @@ export function Transport({
   const [time, set] = useState(0);
   const [length, size] = useState(track.seconds * 1000);
   const [rate, speed] = useState(1);
+  const [offset, correct] = useState(0);
+  const stampTime = () => Math.max(0, now() + offset);
   const [loop, repeat] = useState(false);
   const [error, report] = useState("");
   const start = cue?.words[0].start;
@@ -92,19 +103,29 @@ export function Transport({
         (e.target instanceof HTMLInputElement && e.target.type !== "range")
       )
         return;
-      if (e.ctrlKey && e.code === "KeyZ") undo();
-      else if (e.ctrlKey || e.altKey || e.metaKey) return;
-      else if (e.code === "Space") {
+      if (e.isComposing || e.metaKey) return;
+      const code = chord(e);
+      if (code === keys.previous || code === keys.next)
+        seek(now() + (code === keys.previous ? -50 : 50));
+      else if (
+        code === "Shift+" + keys.previous ||
+        code === "Shift+" + keys.next
+      )
+        seek(now() + (code === "Shift+" + keys.previous ? -1000 : 1000));
+      else if (code === keys.up || code === keys.down)
+        step(code === keys.up ? -1 : 1);
+      else if (code === keys.undo) undo();
+      else if (code === keys.redo) redo();
+      else if (code === keys.play) {
         if (!e.repeat) toggle();
-      } else if (e.code === "KeyD") {
-        if (!e.repeat) mark(now());
-      } else if (e.code === "KeyF") {
-        if (!e.repeat) finish(now());
-      } else if (e.code === "ArrowLeft" || e.code === "ArrowRight")
-        seek(
-          now() + (e.code === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1000 : 50),
-        );
-      else return;
+      } else if (code === keys.mark) {
+        if (!e.repeat) mark(stampTime());
+      } else if (code === keys.finish) {
+        if (!e.repeat) finish(stampTime());
+      } else if (code === keys.loop && canLoop) {
+        if (!loop) seek(start);
+        repeat(!loop);
+      } else return;
       e.preventDefault();
     }
     window.addEventListener("keydown", key);
@@ -125,6 +146,7 @@ export function Transport({
         onPause={() => play(false)}
         onError={failed}
       />
+      <PlaybackPreview lines={lines} time={time} />
       <Timeline
         url={track.size < 128 * 1024 * 1024 ? url : ""}
         length={length}
@@ -147,6 +169,17 @@ export function Transport({
           onChange={(e) => seek(e.target.valueAsNumber)}
         />
         <small>{clock(length / 1000)}</small>
+        <label>
+          {tr("打点补偿")}{" "}
+          <input
+            type="number"
+            step={10}
+            value={offset || ""}
+            placeholder="0"
+            onChange={(e) => correct(Math.round(Number(e.target.value)))}
+          />{" "}
+          ms
+        </label>
       </div>
       {error && <small className="error">{error}</small>}
       <div className="line deck">
@@ -188,13 +221,74 @@ export function Transport({
           </button>
         ))}
         <div className="grow" />
-        <button className="pale" disabled={!cue} onClick={() => finish(now())}>
-          {tr("标记结束")} <kbd>F</kbd>
+        <button
+          className="pale"
+          disabled={!cue}
+          onClick={() => finish(stampTime())}
+        >
+          {tr("标记结束")} <kbd>{keyName(keys.finish)}</kbd>
         </button>
-        <button className="primary" disabled={!cue} onClick={() => mark(now())}>
-          {tr("打点并前进")} <kbd>D</kbd>
+        <button
+          className="primary"
+          disabled={!cue}
+          onClick={() => mark(stampTime())}
+        >
+          {tr("打点并前进")} <kbd>{keyName(keys.mark)}</kbd>
         </button>
       </div>
     </section>
+  );
+}
+
+function PlaybackPreview({ lines, time }: { lines: Cue[]; time: number }) {
+  const playing = lines.filter((line, i) => {
+    const first = line.words[0].start;
+    const last = line.words.at(-1)!;
+    if (first == null || time < first) return false;
+    const next = lines[i + 1]?.words[0].start;
+    const from = last.start ?? first;
+    return (
+      time < (last.end ?? (next != null && next > from ? next : from + 3000))
+    );
+  });
+  return (
+    <div className="playback-preview">
+      {playing.slice(-2).map((cue, i) => (
+        <div key={i} className={cue.duet ? "duet" : ""}>
+          <strong>
+            {cue.bg ? "(" : ""}
+            {cue.words.map((w, j) => {
+              const start = w.start;
+              const end = w.end ?? cue.words[j + 1]?.start;
+              const progress =
+                start == null || time < start
+                  ? 0
+                  : end == null || end <= start
+                    ? 100
+                    : Math.min(100, ((time - start) * 100) / (end - start));
+              return (
+                <span
+                  key={j}
+                  style={{
+                    backgroundImage:
+                      "linear-gradient(90deg,var(--blue) " +
+                      progress +
+                      "%, var(--grey) " +
+                      progress +
+                      "%)",
+                  }}
+                >
+                  {w.text}
+                </span>
+              );
+            })}
+            {cue.bg ? ")" : ""}
+          </strong>
+          <small>
+            {[cue.translation, cue.roman].filter(Boolean).join(" · ")}
+          </small>
+        </div>
+      ))}
+    </div>
   );
 }

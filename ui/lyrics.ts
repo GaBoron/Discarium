@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-export type Word = { text: string; start: number | null; end: number | null };
+export type Word = {
+  rest?: boolean;
+  text: string;
+  start: number | null;
+  end: number | null;
+};
 export type Cue = {
   words: Word[];
   translation: string;
@@ -7,11 +12,20 @@ export type Cue = {
   duet: boolean;
   bg: boolean;
 };
-export type Lyrics = { format: string; lines: Cue[] };
+export type Metadata = [string, string][];
+export type Lyrics = { metadata?: Metadata; format: string; lines: Cue[] };
 export const parseLyrics = (value: string) =>
   invoke<Lyrics>("parse_lyrics", { value });
-export const renderLyrics = (lines: Cue[], target: string) =>
-  invoke<string>("render_lyrics", { lines, target });
+export const renderLyrics = (
+  lines: Cue[],
+  target: string,
+  metadata?: Metadata,
+) =>
+  invoke<string>("render_lyrics", {
+    lines: lines.map((c) => ({ ...c, words: c.words.filter((w) => !w.rest) })),
+    target,
+    metadata,
+  });
 export const formats = [
   "TTML",
   "LRC",

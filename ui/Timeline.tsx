@@ -3,6 +3,7 @@ import { text as tr } from "./locale";
 import { clock } from "./lrc";
 import type { Cue } from "./lyrics";
 
+import { spectrogram } from "./spectrum";
 async function peaks(url: string, signal: AbortSignal) {
   const response = await fetch(url, { signal });
   if (!response.ok) throw Error(response.statusText);
@@ -15,7 +16,7 @@ async function peaks(url: string, signal: AbortSignal) {
     const bin = Math.floor(i / 120);
     bins[bin] = Math.max(bins[bin], Math.abs(data[i]));
   }
-  return bins;
+  return { bins, draw: spectrogram(data) };
 }
 
 export function Timeline({
@@ -35,7 +36,10 @@ export function Timeline({
   word: number;
   adjust: (key: "start" | "end", ms: number) => void;
 }) {
-  const [samples, set] = useState<Float32Array>();
+  const [samples, set] = useState<Awaited<ReturnType<typeof peaks>>>();
+  const [frequency, show] = useState(false);
+  const [bpm, tempo] = useState(0);
+  const [origin, align] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [zoom, change] = useState(12);
   const [width, resize] = useState(0);
@@ -84,20 +88,64 @@ export function Timeline({
       ctx.fillStyle = colors.getPropertyValue("--grey");
       ctx.fillText(clock(t / 1000), x + 4, 12);
     }
+    if (bpm >= 20 && bpm <= 400) {
+      const period = 60000 / bpm;
+      ctx.fillStyle = colors.getPropertyValue("--blue");
+      for (
+        let i = Math.ceil((left - origin) / period);
+        origin + i * period <= left + span;
+        i++
+      ) {
+        ctx.globalAlpha = i % 4 === 0 ? 0.55 : 0.22;
+        ctx.fillRect(((origin + i * period - left) * width) / span, 18, 1, 82);
+      }
+      ctx.globalAlpha = 1;
+    }
     if (!samples) return;
+    if (frequency) return samples.draw(ctx, left, span, width);
     const past = colors.getPropertyValue("--blue"),
       future = colors.getPropertyValue("--grey");
     for (let x = 0; x < width; x += 3) {
       const ms = left + (span * x) / width;
-      const h = Math.max(1, Math.sqrt(samples[Math.floor(ms / 10)] || 0) * 34);
+      const h = Math.max(
+        1,
+        Math.sqrt(samples.bins[Math.floor(ms / 10)] || 0) * 34,
+      );
       ctx.fillStyle = ms <= time ? past : future;
       ctx.fillRect(x, 57 - h, 2, h * 2);
     }
-  }, [time, left, width, span, samples]);
+  }, [time, left, width, span, samples, bpm, origin, frequency]);
   return (
     <div className="timeline">
       <div className="line">
-        <small className="grow">{samples ? tr("波形") : tr("时间轴")}</small>
+        {samples ? (
+          <>
+            <button aria-pressed={!frequency} onClick={() => show(false)}>
+              {tr("波形")}
+            </button>
+            <button aria-pressed={frequency} onClick={() => show(true)}>
+              {tr("频谱")}
+            </button>
+          </>
+        ) : (
+          <small>{tr("时间轴")}</small>
+        )}
+        <div className="grow" />
+        <label>
+          BPM{" "}
+          <input
+            type="number"
+            placeholder="—"
+            value={bpm || ""}
+            min={20}
+            max={400}
+            onChange={(e) => tempo(Number(e.target.value))}
+          />
+        </label>
+        {bpm >= 20 && bpm <= 400 && (
+          <button onClick={() => align(time)}>{tr("对齐首拍")}</button>
+        )}
+        <div className="grow" />
         {[5, 12, 30].map((n) => (
           <button key={n} aria-pressed={zoom === n} onClick={() => change(n)}>
             {n}s

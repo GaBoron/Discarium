@@ -85,12 +85,12 @@ main.making > :is(aside, article) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  padding: clamp(18px, 5vh, 64px) 0;
+  padding: clamp(12px, 2.2vh, 36px) 0;
 }
 .tokens button {
   flex-direction: column;
   gap: 7px;
-  min-width: 76px;
+  min-width: 62px;
   max-width: 100%;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -300,4 +300,119 @@ main.making > :is(aside, article) {
 }
 .studio .status-strip small {
   white-space: normal;
+}
+
+.tool-row {
+  gap: 3px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.tool-row small {
+  width: 52px;
+}
+.tool-row button {
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.tool-row button:hover:not(:disabled) {
+  color: var(--blue);
+}
+.tag-row {
+  margin-block: 6px;
+  align-items: center;
+}
+.tag-row input,
+.tag-row button {
+  margin: 0;
+}
+.tag-row input:first-child {
+  width: 38%;
+}
+.tag-row span + input {
+  width: 46%;
+  text-align: center;
+}
+.playback-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 6px 8px;
+}
+.playback-preview > div {
+  flex: 1;
+}
+.playback-preview .duet {
+  text-align: right;
+}
+.playback-preview strong {
+  display: block;
+  font-size: clamp(17px, 1.6vw, 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.playback-preview span {
+  color: transparent;
+  background-clip: text;
+}
+@media (max-height: 680px) {
+  .playback-preview {
+    min-height: 32px;
+  }
+  .playback-preview small {
+    display: none;
+  }
+  .status-strip {
+    min-height: 32px;
+  }
+  .scrub {
+    padding-block: 5px;
+  }
+}
+
+:is(.timeline, .scrub) label {
+  font-size: 12px;
+  color: var(--grey);
+}
+:is(.timeline, .scrub) label input {
+  background: var(--field);
+  padding: 4px 6px;
+  width: 60px;
+  border-radius: 6px;
+  color: var(--ink);
+}
+.timeline .line {
+  flex-wrap: wrap;
+}
+
+.studio .sheet.bottom {
+  width: calc(100% - 68px);
+}
+.studio .cue-list .line button {
+  flex: none;
+  padding-inline: 7px;
+}
+.studio .change b {
+  white-space: nowrap;
+}
+
+.empty-score {
+  min-height: 100%;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+}
+.empty-score > svg {
+  height: 46px;
+  width: 46px;
+  color: var(--blue);
+}
+.empty-score h2 {
+  margin: 0;
+}
+.empty-score .line {
+  flex-wrap: wrap;
+  justify-content: center;
 }

@@ -51,7 +51,7 @@ export function ConvertLyrics({
     const result =
       target === doc.format
         ? Promise.resolve(value)
-        : renderLyrics(doc.lines, target);
+        : renderLyrics(doc.lines, target, doc.metadata);
     result
       .then((raw) => {
         if (active) setPreview(raw);

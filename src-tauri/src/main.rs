@@ -114,8 +114,16 @@ async fn parse_lyrics(value: String) -> Result<lyrics::Document, String> {
     work(move || lyrics::parse(&value)).await
 }
 #[tauri::command]
-async fn render_lyrics(lines: Vec<lyrics::Line>, target: String) -> Result<String, String> {
-    work(move || lyrics::render(&lines, &target)).await
+async fn render_lyrics(
+    lines: Vec<lyrics::Line>,
+    target: String,
+    metadata: Option<Vec<(String, String)>>,
+) -> Result<String, String> {
+    work(move || match metadata {
+        Some(tags) => lyrics::render_with_metadata(&lines, &target, &tags),
+        None => lyrics::render(&lines, &target),
+    })
+    .await
 }
 #[tauri::command]
 async fn import_file(image: bool) -> Result<Option<String>, String> {
