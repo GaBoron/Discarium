@@ -19,6 +19,9 @@ jobs:
     name: Windows x64
     runs-on: windows-2025
     timeout-minutes: 45
+    outputs:
+      installer-name: ${{ steps.artifact.outputs.name }}
+      installer-url: ${{ steps.upload.outputs.artifact-url }}
     defaults:
       run:
         shell: pwsh
@@ -92,9 +95,65 @@ jobs:
           "path=ci-artifacts/$name.exe" >> $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@v7
+        id: upload
         with:
           name: ${{ steps.artifact.outputs.name }}
           path: ${{ steps.artifact.outputs.path }}
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+  pr-report:
+    name: Publish PR artifact
+    needs: windows-x64
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Publish verification report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          INSTALLER_NAME: ${{ needs.windows-x64.outputs.installer-name }}
+          INSTALLER_URL: ${{ needs.windows-x64.outputs.installer-url }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$INSTALLER_NAME" =~ ^Discarium-[0-9a-f]{7,40}$ ]]
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          [[ "$INSTALLER_URL" == "$run_url/artifacts/"* ]]
+          endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER"
+          current_head=$(gh api "$endpoint" --jq '.head.sha')
+          if [[ "$current_head" != "$PR_HEAD" ]]; then
+            echo 'PR has advanced; skip the outdated report.'
+            exit 0
+          fi
+          report=$(cat <<EOF
+          ## Windows x64 构建与验收
+
+          本次构建、测试与 NSIS 安装包均已通过。
+
+          - PR 提交：\`$PR_HEAD\`
+          - 实际构建提交（合并预览）：\`$GITHUB_SHA\`
+          - [下载 $INSTALLER_NAME.exe（ZIP）]($INSTALLER_URL) · 保留 14 天
+          - [查看完整 Actions 运行及测试日志]($run_url)
+
+          ### 验证范围
+
+          | 检查 | 结果 |
+          | --- | --- |
+          | 前端格式、模型测试、TypeScript/Vite 构建 | 通过 |
+          | Rust 离线测试 | 通过 |
+          | FFmpeg 静音样例标签写入与备份恢复回归 | 通过 |
+          | Windows x64 NSIS 打包 | 通过 |
+
+          未运行实时在线服务测试或交互式 Windows UI 验收。此安装包为预览产物，不是正式 Release。
+          EOF
+          )
+          gh api --method PUT -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "$endpoint/artifacts/windows-build-and-test" \
+            -f "body=$report" -f "commit_oid=$PR_HEAD" --jq '{id, name, commit_oid}'
