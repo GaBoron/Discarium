@@ -118,6 +118,7 @@ export function Sidebar({
       </div>
       <motion.div
         className="scroll tracks"
+        data-multi={multi}
         layoutScroll
         ref={list}
         onScroll={(e) => {
@@ -156,15 +157,12 @@ export function Sidebar({
               {!multi && t.path === current?.path && (
                 <motion.i className="highlight" layoutId="highlight" />
               )}
-              {multi && (
-                <span
-                  className={
-                    "check " + (marks.includes(t.path) ? "checked" : "")
-                  }
-                >
-                  <Check />
-                </span>
-              )}
+              <span
+                aria-hidden="true"
+                className={"check " + (marks.includes(t.path) ? "checked" : "")}
+              >
+                <Check />
+              </span>
               <Cover path={t.path} src={t.cover} />
               <span className="grow">
                 <b>{title(t)}</b>

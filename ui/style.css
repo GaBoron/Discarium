@@ -303,7 +303,28 @@ aside header button[aria-pressed="true"] {
   border-radius: 11px;
   height: 70px;
 }
-.tracks .row[aria-pressed="true"]:has(.check) {
+.tracks .check {
+  position: absolute;
+  left: 12px;
+  opacity: 0;
+  transform: translateX(-6px) scale(0.55);
+  transition:
+    opacity 0.18s,
+    transform 0.28s var(--ease),
+    background 0.18s,
+    color 0.18s;
+}
+.tracks[data-multi="true"] .check {
+  opacity: 1;
+  transform: none;
+}
+.tracks .art {
+  transition: margin-inline-start 0.28s var(--ease);
+}
+.tracks[data-multi="true"] .art {
+  margin-inline-start: 30px;
+}
+.tracks[data-multi="true"] .row[aria-pressed="true"] {
   background: #e2eaff;
 }
 .row > small {
