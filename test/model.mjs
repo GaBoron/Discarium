@@ -219,3 +219,45 @@ test("preview artwork skips conflicting albums, artists and timings without modi
   );
   assert.equal(row.image, "");
 });
+
+import { hasCover, mergeTracks, pickCandidateFields } from "../ui/model.ts";
+
+test("missing cover filter and fill-missing selection share coverState semantics", () => {
+  const ready = { ...a, path: "1.flac", cover: "data:image/jpeg;base64,abc", coverState: "ready" };
+  const unreadable = { ...b, path: "2.flac", cover: "", coverState: "unreadable" };
+  const pending = { ...b, path: "3.flac", cover: "", coverState: "pending" };
+  const missing = { ...b, path: "4.flac", cover: "", coverState: "none" };
+  const all = [ready, unreadable, pending, missing];
+
+  assert.equal(hasCover(ready), true);
+  assert.equal(hasCover(unreadable), true);
+  assert.equal(hasCover(pending), true);
+  assert.equal(hasCover(missing), false);
+  assert.deepEqual(filter(all, "", 2), [missing]);
+
+  const candidate = {
+    fields: { title: "新标题", artist: "新歌手" },
+    image: "https://example.com/cover.jpg",
+  };
+  // Fill-missing must NOT auto-select cover for unreadable or pending tracks.
+  assert.deepEqual(pickCandidateFields(unreadable, candidate, true), ["title"]);
+  assert.deepEqual(pickCandidateFields(pending, candidate, true), ["title"]);
+  assert.deepEqual(pickCandidateFields(missing, candidate, true), [
+    "title",
+    "cover",
+  ]);
+  // Select-all still allows replacing unreadable cover explicitly.
+  assert.deepEqual(pickCandidateFields(unreadable, candidate, false), [
+    "title",
+    "artist",
+    "cover",
+  ]);
+
+  const updated = { ...unreadable, fields: { ...unreadable.fields, title: "已更新" } };
+  const merged = mergeTracks(all, [updated]);
+  assert.equal(merged.length, 4);
+  assert.equal(merged[0], ready);
+  assert.equal(merged[1], updated);
+  assert.equal(merged[2], pending);
+  assert.equal(merged[3], missing);
+});

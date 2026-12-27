@@ -9,7 +9,7 @@ mod tags;
 mod updates;
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use library::{Library, Snapshot};
+use library::{Library, SaveOutcome, Snapshot};
 use std::{
     fs,
     path::PathBuf,
@@ -58,11 +58,17 @@ async fn scan(
 async fn open_track(state: tauri::State<'_, Shared>, path: PathBuf) -> Result<Track, String> {
     let shared = state.inner().clone();
     work(move || {
-        shared
-            .lock()
-            .map_err(|_| anyhow::anyhow!("曲库忙"))?
-            .check(&path)?;
-        tags::read(&path, false)
+        {
+            shared
+                .lock()
+                .map_err(|_| anyhow::anyhow!("曲库忙"))?
+                .check(&path)?;
+        }
+        let opened = tags::read(&path, false)?;
+        if let Ok(mut library) = shared.lock() {
+            library.maybe_recover_pending(&path, &opened);
+        }
+        Ok(opened)
     })
     .await
 }
@@ -91,16 +97,17 @@ async fn save(
     stamp: String,
     patch: Fields,
     cover: Option<String>,
-) -> Result<Track, String> {
+) -> Result<SaveOutcome, String> {
     let shared = state.inner().clone();
     work(move || {
-        let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+        let mut library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
         library.check(&path)?;
         let journal = library.journal()?;
         journal.check_folder(&library.roots()?)?;
-        journal.replace(&path, &stamp, |tmp| {
+        let saved = journal.replace(&path, &stamp, |tmp| {
             tags::edit(tmp, &patch, cover.as_deref())
-        })
+        })?;
+        Ok(library.record_save(&path, &stamp, saved, cover.is_some()))
     })
     .await
 }
@@ -134,14 +141,15 @@ async fn restore_backup(
     path: PathBuf,
     stamp: String,
     backup: PathBuf,
-) -> Result<Track, String> {
+) -> Result<SaveOutcome, String> {
     let shared = state.inner().clone();
     work(move || {
-        let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+        let mut library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
         library.check(&path)?;
         let journal = library.journal()?;
         journal.check_folder(&library.roots()?)?;
-        journal.restore(&path, &stamp, &backup)
+        let restored = journal.restore(&path, &stamp, &backup)?;
+        Ok(library.record_save(&path, &stamp, restored, true))
     })
     .await
 }

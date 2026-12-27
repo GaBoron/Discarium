@@ -239,7 +239,7 @@ export function Sidebar({
               >
                 <Check />
               </span>
-              <Cover path={t.path} src={t.cover} />
+              <Cover path={t.path} src={t.cover} coverState={t.coverState} />
               <span className="grow">
                 <b>{title(t)}</b>
                 <small>

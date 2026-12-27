@@ -120,6 +120,12 @@ const english: Record<string, string> = {
   " 首": " tracks",
   专辑封面: "Album art",
   没有封面: "No artwork",
+  封面无法预览: "Artwork unreadable",
+  缩略图暂未生成: "Thumbnail pending",
+  请重新搜索: "Please search again",
+  "该歌词版本已失效，请重新搜索":
+    "This lyric version is no longer available. Please search again.",
+  "LunaBeat 校验失败": "LunaBeat checksum verification failed",
   未填写: "Not set",
   "离开制作页并放弃未应用的编辑？":
     "Leave the studio and discard unapplied edits?",

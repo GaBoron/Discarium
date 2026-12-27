@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   api,
   previewCovers,
+  pickCandidateFields,
   names,
   duration,
   title,
@@ -126,23 +127,20 @@ export function Lookup({
   function choose(c: Candidate, missing: boolean) {
     setCandidate(c);
     setError("");
-    setSelected([
-      ...Object.keys(c.fields).filter(
-        (k) => c.fields[k] && (!missing || !draft.fields[k]),
-      ),
-      ...(c.image && (!missing || !draft.cover) ? ["cover"] : []),
-    ]);
+    setSelected(pickCandidateFields(draft, c, missing));
   }
   async function merge() {
     if (!candidate) return;
     setBusy(true);
     try {
-      const cover = selected.includes("cover")
+      const replaceCover = selected.includes("cover");
+      const cover = replaceCover
         ? await api.cover(candidate.image)
         : draft.cover;
       apply({
         ...draft,
         cover,
+        coverState: replaceCover ? "ready" : draft.coverState,
         fields: {
           ...draft.fields,
           ...Object.fromEntries(

@@ -13,7 +13,16 @@ import {
   PenLine,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { api, names, duration, title, file, mb, type Track } from "./model";
+import {
+  api,
+  names,
+  duration,
+  hasCover,
+  title,
+  file,
+  mb,
+  type Track,
+} from "./model";
 import { ActionBar, TransitionItem, Cover, FieldsForm } from "./parts";
 export function Editor({
   draft,
@@ -44,7 +53,7 @@ export function Editor({
     try {
       const v = await api.pick(image);
       if (v !== null) {
-        if (image) update({ ...draft, cover: v });
+        if (image) update({ ...draft, cover: v, coverState: "ready" });
         else change("lyrics", v);
       }
     } catch (e) {
@@ -78,7 +87,11 @@ export function Editor({
               initial={{ scale: 0.88, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
             >
-              <Cover path={draft.path} src={draft.cover} />
+              <Cover
+                path={draft.path}
+                src={draft.cover}
+                coverState={draft.coverState}
+              />
             </motion.div>
             <span>
               <PenLine />
@@ -146,19 +159,25 @@ export function Editor({
                 </div>
               ) : (
                 <div className="artwork">
-                  <Cover path={draft.path} src={draft.cover} />
+                  <Cover
+                    path={draft.path}
+                    src={draft.cover}
+                    coverState={draft.coverState}
+                  />
                   <div>
                     <button onClick={() => pick(true)}>
                       <ImagePlus />
-                      {draft.cover ? tr("更换封面") : tr("添加封面")}
+                      {hasCover(draft) ? tr("更换封面") : tr("添加封面")}
                     </button>
                     <button disabled={!draft.cover} onClick={outputCover}>
                       <Download />
                       {tr("导出原图")}
                     </button>
                     <button
-                      disabled={!draft.cover}
-                      onClick={() => update({ ...draft, cover: "" })}
+                      disabled={!hasCover(draft)}
+                      onClick={() =>
+                        update({ ...draft, cover: "", coverState: "none" })
+                      }
                     >
                       <Trash2 />
                       {tr("移除封面")}
