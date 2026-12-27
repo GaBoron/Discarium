@@ -48,6 +48,13 @@ export type Candidate = {
   fields: Fields;
   image: string;
   seconds: number;
+  externalIds?: Record<string, string>;
+  context?: Record<string, string>;
+  qualityHint?: string;
+};
+export type EnrichedCandidate = {
+  candidate: Candidate;
+  notice?: string;
 };
 // Borrow artwork only for display. Never change the source candidate used for tag writes.
 export function previewCovers(rows: Candidate[]) {
@@ -106,8 +113,10 @@ export const api = {
     await invoke<void>("allow_preview", { path });
     return convertFileSrc(path);
   },
-  lyrics: (id: string, source: string) =>
-    invoke<string>("fetch_lyrics", { id, source }),
+  lyrics: (id: string, source: string, context?: Record<string, string>) =>
+    invoke<string>("fetch_lyrics", { id, source, context: context ?? null }),
+  enrich: (candidate: Candidate, source: string) =>
+    invoke<EnrichedCandidate>("enrich_candidate", { candidate, source }),
   cover: (url: string) => invoke<string>("fetch_cover", { url }),
   pick: (image: boolean) => invoke<string | null>("import_file", { image }),
   export: (image: boolean, value: string, format?: string) =>
