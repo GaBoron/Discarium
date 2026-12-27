@@ -24,6 +24,7 @@ import { Lookup } from "./Lookup";
 import { Batch } from "./Batch";
 import "./style.css";
 import { focusCover } from "./coverMotion";
+document.addEventListener("contextmenu", (event) => event.preventDefault());
 const win = getCurrentWindow();
 function App() {
   const [lib, setLib] = useState<Library>({
@@ -46,9 +47,23 @@ function App() {
   const patch = track && draft ? diff(track, draft) : {};
   const artChanged = track?.cover !== draft?.cover;
   const dirty = Object.keys(patch).length > 0 || artChanged;
-  const discard = () => !dirty || window.confirm("放弃这首歌尚未保存的修改？");
-  const active = useRef({ dirty, writing, panel });
-  active.current = { dirty, writing, panel };
+  const [question, ask] = useState<string>();
+  const answer = useRef<(ok: boolean) => void>(undefined);
+  function discard(exiting = false) {
+    if (answer.current) return false;
+    if (!dirty) return true;
+    ask(exiting ? "放弃未保存的修改并退出？" : "放弃这首歌尚未保存的修改？");
+    return new Promise<boolean>((resolve) => {
+      answer.current = resolve;
+    });
+  }
+  function respond(ok: boolean) {
+    answer.current?.(ok);
+    answer.current = undefined;
+    ask(undefined);
+  }
+  const active = useRef({ dirty, writing, panel, discard });
+  active.current = { dirty, writing, panel, discard };
   useEffect(() => {
     const listen = win.listen<[number, number]>("scan-progress", (e) =>
       setProgress(e.payload),
@@ -59,12 +74,13 @@ function App() {
     );
     const unlisten = win.onCloseRequested((e) => {
       const v = active.current;
-      if (
-        v.writing ||
-        v.panel === "batch" ||
-        (v.dirty && !window.confirm("放弃未保存的修改并退出？"))
-      )
+      if (v.writing || v.panel === "batch") return e.preventDefault();
+      if (v.dirty) {
         e.preventDefault();
+        Promise.resolve(v.discard(true)).then((ok) => {
+          if (ok) void win.destroy();
+        });
+      }
     });
     return () => {
       listen.then((f) => f());
@@ -78,7 +94,10 @@ function App() {
     }
   }, [notice]);
   async function open(t: Track, force = false, row?: HTMLElement) {
-    if (!force && (busy || writing || t.path === track?.path || !discard()))
+    if (
+      !force &&
+      (busy || writing || t.path === track?.path || !(await discard()))
+    )
       return;
     const id = ++serial.current;
     try {
@@ -102,7 +121,7 @@ function App() {
     remove: string | null = null,
     rebuild = false,
   ) {
-    if (!discard() || writing) return;
+    if (writing || !(await discard())) return;
     ++serial.current;
     setProgress([0, 0]);
     setBusy(true);
@@ -173,8 +192,8 @@ function App() {
           open={(t, row) => open(t, false, row)}
           scan={() => scan()}
           add={() => scan(true)}
-          batch={(items) => {
-            if (!busy && !writing && discard()) {
+          batch={async (items) => {
+            if (!busy && !writing && (await discard())) {
               update(track);
               ++serial.current;
               select(items);
@@ -382,6 +401,23 @@ function App() {
           )}
         </AnimatePresence>
         <AnimatePresence>
+          {question && (
+            <Sheet
+              key="discard"
+              title={question}
+              origin="bottom compact"
+              close={() => respond(false)}
+            >
+              <footer>
+                <button autoFocus onClick={() => respond(false)}>
+                  继续编辑
+                </button>
+                <button className="primary" onClick={() => respond(true)}>
+                  放弃修改
+                </button>
+              </footer>
+            </Sheet>
+          )}
           {notice && (
             <motion.button
               className="toast"

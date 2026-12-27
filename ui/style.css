@@ -747,3 +747,7 @@ select {
     animation: none !important;
   }
 }
+
+.sheet.bottom.compact {
+  height: auto;
+}
