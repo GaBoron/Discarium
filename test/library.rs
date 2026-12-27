@@ -7,6 +7,10 @@ mod backups {
 }
 #[path = "../src-tauri/src/catalogs.rs"]
 mod catalogs;
+#[path = "../src-tauri/src/codecs.rs"]
+mod codecs;
+#[path = "../src-tauri/src/enrichment.rs"]
+mod enrichment;
 #[path = "../src-tauri/src/library.rs"]
 mod library;
 #[path = "../src-tauri/src/lyrics.rs"]
@@ -1136,5 +1140,134 @@ fn library_cache_sentinel_and_junction_safety() -> anyhow::Result<()> {
         assert!(snap.warnings.iter().any(|w| w.contains("缓存无法保存")));
         assert!(external_file.exists());
     }
+    Ok(())
+}
+
+#[test]
+fn aligned_providers_and_enrichment_regression() -> anyhow::Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use enrichment::{
+        DetailPatch, EnrichmentCache, parse_kugou_detail, parse_musicbrainz_detail,
+        parse_netease_album_detail, parse_qq_detail, parse_soda_detail,
+    };
+    use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    // NetEase YRC + translation + romanization + instrumental check
+    let ncm_out = online::extract_lyrics(&json!({
+        "code": 200,
+        "yrc": {"lyric": "[1000,2000](1000,500,0)Hel(1500,1500,0)lo"},
+        "tlyric": {"lyric": "[00:01.00]你好"},
+        "romalrc": {"lyric": "[00:01.05]he lo"}
+    }))?;
+    let ncm_doc = lyrics::parse(&ncm_out)?;
+    assert_eq!(ncm_doc.format, "TTML");
+    assert_eq!(ncm_doc.lines[0].translation, "你好");
+    assert_eq!(ncm_doc.lines[0].roman, "he lo");
+    assert!(
+        online::extract_lyrics(&json!({"code": 200, "lrc": {"lyric": "[00:00.00]纯音乐，请欣赏"}}))
+            .is_err()
+    );
+
+    // Soda SEO translation & share page fallback
+    let soda_out = catalogs::providers::parse_soda_seo_lyrics(&json!({
+        "seo_track": {
+            "lyric": {
+                "content": "[1000,2000]<0,500,0>A <500,1500,0>B",
+                "translations": { "cn": "[00:01.00]甲乙" }
+            }
+        }
+    }))?;
+    assert_eq!(lyrics::parse(&soda_out)?.lines[0].translation, "甲乙");
+    let share_html = r#"<script>window._ROUTER_DATA = {"loaderData":{"track_page":{"audioWithLyricsOption":{"lyrics":{"sentences":[{"startMs":1000,"endMs":3000,"words":[{"text":"Hi"}]}]}}}}};</script>"#;
+    assert_eq!(
+        lyrics::parse(&catalogs::providers::parse_soda_share_html(share_html)?)?.lines[0].words[0]
+            .text,
+        "Hi"
+    );
+
+    // PetitLyrics WSY XML + MHDROBJT binary rejection
+    let drm_xml = format!(
+        "<response><songs><song><lyricsId>7</lyricsId><lyricsData>{}</lyricsData></song></songs></response>",
+        STANDARD.encode(b"MHDROBJT\x01\x02")
+    );
+    assert!(catalogs::providers::parse_petit_lyrics_xml(&drm_xml, "7", true).is_err());
+
+    // LRCLIB lyricsfile word-sync preference & instrumental rejection
+    let lf = "lines:\n  - text: \"Hi there\"\n    start_ms: 1000\n    end_ms: 2000\n    words:\n      - text: \"Hi \"\n        start_ms: 1000\n        end_ms: 1400\n      - text: \"there\"\n        start_ms: 1400\n        end_ms: 2000\n";
+    let lrclib_out = catalogs::parse_lyrics(
+        &json!({"lyricsfile": lf, "syncedLyrics": "[00:01.00]Hi there"}),
+        "LRCLIB",
+    )?;
+    assert_eq!(lyrics::parse(&lrclib_out)?.format, "TTML");
+    assert!(catalogs::parse_lyrics(&json!({"instrumental": true}), "LRCLIB").is_err());
+
+    // Metadata detail parsers (multi-value preservation)
+    let mb = parse_musicbrainz_detail(
+        &json!({"genres":[{"name":"Pop"},{"name":"Rock"}]}),
+        Some(&json!({"relations":[{"type":"writer","artist":{"name":"W1"}}]})),
+    );
+    assert_eq!(mb.fields["genre"], "Pop\nRock");
+    assert_eq!(mb.fields["composer"], "W1");
+    assert_eq!(mb.fields["lyricist"], "W1");
+
+    let ncm_alb = parse_netease_album_detail(
+        &json!({"code":200,"album":{"id":42,"publishTime":1704067200000u64,"artists":[{"name":"A1"}],"picUrl":"http://p1.music.126.net/a.jpg"}}),
+        "42",
+    )?;
+    assert_eq!(ncm_alb.fields["date"], "2024-01-01");
+
+    let qq_det = parse_qq_detail(&json!({
+        "code": 0,
+        "song": {"code": 0, "data": {"info": {"genre": {"content": [{"value": "Pop"}]}, "lan": {"content": [{"value": "国语"}]}}}},
+        "album": {"code": 0, "data": {"singer": {"singerList": [{"name": "AA"}]}}}
+    }))?;
+    assert_eq!(qq_det.fields["albumArtist"], "AA");
+
+    let kg_det = parse_kugou_detail(
+        Some(&json!({"error_code":0,"data":[{"base":{"album_audio_id":10,"language":"英语"},"extra":{"sort":3,"disc":1,"composer":"A、未知","lyrics":"B"}}]})),
+        Some("10"),
+        None,
+        None,
+    );
+    assert_eq!(kg_det.fields["composer"], "A");
+
+    let base = online::Candidate {
+        id: Some("1".into()),
+        fields: tags::Fields::from([("title".into(), "Demo".into())]),
+        ..Default::default()
+    };
+    let soda_det = parse_soda_detail(
+        &json!({"seo_track":{"track":{"tags":[{"category":{"name":"copyright"},"first":{"name":"Demo Corp"}}]}}}),
+        &base,
+    );
+    assert_eq!(soda_det.fields["copyright"], "Demo Corp");
+
+    // Enrichment cache, failure cooldown, and base preservation
+    let cache = EnrichmentCache::new(Duration::from_secs(60), Duration::from_secs(30), 4);
+    let t0 = Instant::now();
+    let calls = AtomicUsize::new(0);
+    let failed = cache.enrich_with("k", &base, || t0, || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Err(anyhow::anyhow!("network"))
+    });
+    assert_eq!(failed.candidate.fields["title"], "Demo");
+    assert!(failed.notice.is_some());
+    let cooled = cache.enrich_with("k", &base, || t0 + Duration::from_secs(10), || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(DetailPatch::default())
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(cooled.notice.is_some());
+
+    // Cover Art Archive allowlist & controlled redirect safety
+    let caa = reqwest::Url::parse("https://coverartarchive.org/release/12345678-1234-1234-1234-1234567890ab/front-500")?;
+    let ia = reqwest::Url::parse("https://ia800100.us.archive.org/1/items/mbid/front.jpg")?;
+    let evil = reqwest::Url::parse("https://evil.example.com/a.jpg")?;
+    assert!(online::allowed_cover(&caa));
+    assert!(!online::allowed_cover(&ia));
+    assert!(online::allowed_cover_redirect(&ia));
+    assert!(!online::allowed_cover_redirect(&evil));
     Ok(())
 }

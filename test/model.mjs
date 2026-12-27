@@ -261,3 +261,161 @@ test("missing cover filter and fill-missing selection share coverState semantics
   assert.equal(merged[2], pending);
   assert.equal(merged[3], missing);
 });
+
+import {
+  LruCache,
+  compareQuality,
+  compareRankedCandidates,
+  evaluateLyricsQuality,
+  runWithConcurrency,
+  scoreCandidate,
+  splitArtists,
+  versionTokens,
+} from "../ui/matching.ts";
+
+test("matching engine handles multi-artist, version conflicts, ISRC and recording IDs", () => {
+  assert.deepEqual(splitArtists("Alpha / Beta feat. Gamma & Alpha"), [
+    "Alpha",
+    "Beta",
+    "Gamma",
+  ]);
+  assert.deepEqual(
+    [...versionTokens("Demo Song (Live 现场版) [Remix]")].sort(),
+    ["demo", "live", "remix"],
+  );
+
+  const query = {
+    title: "Starlight",
+    artists: ["Alpha", "Beta"],
+    album: "Night Sky",
+    durationMs: 210_000,
+    externalIds: { isrc: "USABC2400001", ncmMusicId: "1001" },
+  };
+
+  const exact = scoreCandidate(query, {
+    id: "1001",
+    source: "网易云音乐",
+    fields: { title: "Starlight", artist: "Alpha / Beta", album: "Night Sky" },
+    seconds: 210,
+    externalIds: { isrc: "USABC2400001", ncmMusicId: "1001" },
+  });
+  assert.equal(exact.sameRecording, true);
+  assert.equal(exact.passesAutomaticGate, true);
+  assert.equal(exact.confidence, "exact");
+
+  // Live version conflicts with studio recording even with identical duration
+  const live = scoreCandidate(query, {
+    id: "2002",
+    source: "QQ音乐",
+    fields: {
+      title: "Starlight (Live)",
+      artist: "Alpha / Beta",
+      album: "Night Sky",
+    },
+    seconds: 210,
+  });
+  assert.equal(live.versionConflict, true);
+  assert.equal(live.passesAutomaticGate, false);
+  assert.equal(live.confidence, "conflict");
+
+  // Multi-artist conflict rejects mismatched duet collaborator
+  const wrongCollab = scoreCandidate(query, {
+    id: "3003",
+    source: "QQ音乐",
+    fields: { title: "Starlight", artist: "Alpha / Other", album: "Night Sky" },
+    seconds: 210,
+  });
+  assert.equal(wrongCollab.artistConflict, true);
+  assert.equal(wrongCollab.passesAutomaticGate, false);
+
+  // ISRC conflict hard-rejects even if title/artist match
+  const wrongIsrc = scoreCandidate(query, {
+    id: "4004",
+    source: "Unison",
+    fields: { title: "Starlight", artist: "Alpha / Beta", album: "Night Sky" },
+    seconds: 210,
+    externalIds: { isrc: "USXYZ2499999" },
+  });
+  assert.equal(wrongIsrc.isrcConflict, true);
+  assert.equal(wrongIsrc.passesAutomaticGate, false);
+});
+
+test("lyrics quality evaluation distinguishes verified content, timing anomalies and never lets word-sync override recording match", () => {
+  const wordTtml = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+    <p begin="00:01.000" end="00:04.000"><span begin="00:01.000" end="00:02.500">One </span><span begin="00:02.500" end="00:04.000">two</span><span ttm:role="x-translation">一二</span></p>
+    <p begin="00:05.000" end="00:08.000"><span begin="00:05.000" end="00:06.500">Three </span><span begin="00:06.500" end="00:08.000">four</span><span ttm:role="x-translation">三四</span></p>
+    <p begin="00:10.000" end="00:14.000"><span begin="00:10.000" end="00:12.000">Five </span><span begin="00:12.000" end="00:14.000">six</span><span ttm:role="x-translation">五六</span></p>
+    <p begin="00:15.000" end="00:20.000"><span begin="00:15.000" end="00:17.500">Seven </span><span begin="00:17.500" end="00:20.000">eight</span><span ttm:role="x-translation">七八</span></p>
+  </div></body></tt>`;
+  const lineLrc =
+    "[00:01.00]One two\n[00:05.00]Three four\n[00:10.00]Five six\n[00:15.00]Seven eight";
+  const brokenLrc = "[00:10.00]Late\n[00:02.00]Out of order\n[05:00.00]Overrun";
+  const instrumental = "[00:00.00]纯音乐，请欣赏";
+
+  const pWord = evaluateLyricsQuality(wordTtml, 30_000);
+  const pLine = evaluateLyricsQuality(lineLrc, 30_000);
+  const pBroken = evaluateLyricsQuality(brokenLrc, 30_000);
+  const pInst = evaluateLyricsQuality(instrumental, 30_000);
+
+  assert.equal(pWord.granularity, "word");
+  assert.equal(pWord.hasTranslation, true);
+  assert.equal(pWord.timelineHealthy, true);
+  assert.equal(pLine.granularity, "line");
+  assert.equal(pBroken.timelineHealthy, false);
+  assert.equal(pInst.isInstrumental, true);
+  assert.equal(pInst.hasRealLyrics, false);
+  assert.ok(compareQuality(pWord, pLine) > 0);
+  assert.ok(compareQuality(pLine, pBroken) > 0);
+
+  // Recording match gate outranks a version-conflicting word-synced candidate
+  const query = { title: "Song", artists: ["Singer"], album: "LP", durationMs: 30_000 };
+  const studioMatch = scoreCandidate(query, {
+    id: "1",
+    source: "LRCLIB",
+    fields: { title: "Song", artist: "Singer", album: "LP" },
+    seconds: 30,
+  });
+  const liveMatch = scoreCandidate(query, {
+    id: "2",
+    source: "AMLL",
+    fields: { title: "Song (Live)", artist: "Singer", album: "LP" },
+    seconds: 30,
+  });
+  const ranked = [
+    { source: "AMLL", match: liveMatch, verifiedQuality: pWord },
+    { source: "LRCLIB", match: studioMatch, verifiedQuality: pLine },
+  ].sort(compareRankedCandidates);
+  assert.equal(ranked[0].source, "LRCLIB");
+});
+
+test("LRU cache evicts oldest and runWithConcurrency bounds parallelism and handles timeouts", async () => {
+  const cache = new LruCache(2);
+  cache.set("a", 1);
+  cache.set("b", 2);
+  assert.equal(cache.get("a"), 1); // refresh "a"
+  cache.set("c", 3);
+  assert.equal(cache.get("b"), undefined);
+  assert.equal(cache.get("a"), 1);
+
+  let active = 0;
+  let maxActive = 0;
+  const timedOut = [];
+  await runWithConcurrency(
+    ["fast1", "slow", "fast2", "fast3"],
+    2,
+    40,
+    async (item) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      try {
+        await new Promise((r) => setTimeout(r, item === "slow" ? 120 : 10));
+      } finally {
+        active--;
+      }
+    },
+    () => false,
+    (item) => timedOut.push(item),
+  );
+  assert.ok(maxActive <= 2);
+  assert.deepEqual(timedOut, ["slow"]);
+});
