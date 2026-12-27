@@ -135,7 +135,10 @@ test("local splits, moves, line breaks and merges preserve timing slots and proj
   assert.deepEqual(joinWord({ ...split, word: 0 }), s);
   const broken = arrange(split, "break");
   assert.equal(broken.lines[1].words[0].start, 200);
-  assert.equal(arrange(broken, "copy").lines[2].words[0].start, null);
+  const copied = arrange(broken, "copy");
+  assert.equal(copied.lines[2].words[0].start, null);
+  assert.equal(new Set(copied.lines.map((row) => row.rowId)).size, 3);
+  assert.equal(broken.lines[0].rowId, cue.rowId);
   assert.deepEqual(arrange({ ...broken, line: 0 }, "join").lines, split.lines);
   assert.equal(cue.words[0].text, "AB");
 });

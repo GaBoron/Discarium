@@ -11,7 +11,6 @@ const english: Record<string, string> = {
   空格: "Space",
   制作者: "Author",
   "网易云音乐 ID": "NetEase Music ID",
-  歌词信息与快捷键: "Lyric metadata and shortcuts",
   字段名: "Key",
   字段值: "Value",
   移除字段: "Remove field",

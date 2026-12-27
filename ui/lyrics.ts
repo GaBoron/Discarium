@@ -6,6 +6,7 @@ export type Word = {
   end: number | null;
 };
 export type Cue = {
+  rowId?: string;
   words: Word[];
   translation: string;
   roman: string;

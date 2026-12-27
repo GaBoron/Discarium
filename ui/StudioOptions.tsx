@@ -1,7 +1,5 @@
 import { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
-import type { Metadata } from "./lyrics";
-import { Sheet } from "./parts";
+import { ActionBar, Sheet } from "./parts";
 import { text as tr } from "./locale";
 
 export const defaults = {
@@ -51,71 +49,20 @@ export function chord(
 }
 export const keyName = (key: string) =>
   key.replace(/Key|Digit/g, "").replace("Space", tr("空格"));
-const names: Record<string, string> = {
-  musicName: "歌曲名",
-  artists: "歌手",
-  album: "专辑",
-  ttmlAuthorGithubLogin: "制作者",
-  ncmMusicId: "网易云音乐 ID",
-  qqMusicId: "QQ Music ID",
-  appleMusicId: "Apple Music ID",
-};
 export function StudioOptions({
-  metadata,
   keys,
   save,
   close,
 }: {
-  metadata: Metadata;
   keys: Bindings;
-  save: (tags: Metadata, bindings: Bindings) => void;
+  save: (bindings: Bindings) => void;
   close: () => void;
 }) {
-  const [rows, change] = useState<Metadata>(() => [
-    ...metadata,
-    ...Object.keys(names)
-      .filter((k) => !metadata.some(([key]) => key === k))
-      .map((k): [string, string] => [k, ""]),
-  ]);
   const [bindings, set] = useState(keys);
   const duplicates = new Set(Object.values(bindings)).size !== actions.length;
   return (
-    <Sheet title={tr("歌词信息与快捷键")} close={close}>
+    <Sheet title={tr("快捷键")} close={close}>
       <div className="scroll">
-        {rows.map(([key, value], i) => (
-          <div key={i} className="line boundaries tag-row">
-            <input
-              aria-label={tr("字段名")}
-              value={key}
-              onChange={(e) =>
-                change(
-                  rows.map((r, j) => (i === j ? [e.target.value, value] : r)),
-                )
-              }
-            />
-            <input
-              aria-label={key}
-              placeholder={tr(names[key] || "字段值")}
-              value={value}
-              onChange={(e) =>
-                change(
-                  rows.map((r, j) => (i === j ? [key, e.target.value] : r)),
-                )
-              }
-            />
-            <button
-              aria-label={tr("移除字段")}
-              onClick={() => change(rows.filter((_, j) => j !== i))}
-            >
-              <Trash2 />
-            </button>
-          </div>
-        ))}
-        <button onClick={() => change([...rows, ["", ""]])}>
-          <Plus />
-          {tr("添加字段")}
-        </button>
-        <h3>{tr("快捷键")}</h3>
         <p>{tr("选中输入框后按新快捷键。")}</p>
         {actions.map((k) => (
           <label key={k} className="line boundaries tag-row">
@@ -138,23 +85,20 @@ export function StudioOptions({
           </label>
         ))}
       </div>
-      <footer>
-        <button onClick={() => set(defaults)}>{tr("重置快捷键")}</button>
-        <div className="grow" />
+      <ActionBar
+        tools={
+          <button onClick={() => set(defaults)}>{tr("重置快捷键")}</button>
+        }
+      >
         {duplicates && <small className="error">{tr("快捷键重复")}</small>}
         <button
-          disabled={duplicates || rows.some(([k, v]) => v && !k.trim())}
+          disabled={duplicates}
           className="primary"
-          onClick={() =>
-            save(
-              rows.filter(([k, v]) => k.trim() && v),
-              bindings,
-            )
-          }
+          onClick={() => save(bindings)}
         >
           {tr("完成")}
         </button>
-      </footer>
+      </ActionBar>
     </Sheet>
   );
 }

@@ -8,7 +8,12 @@ export const untimed = (text: string): Word => ({
   start: null,
   end: null,
 });
+// Assign identity on import, including snapshots saved before row IDs existed.
+export function identifyRows(lines: Cue[]) {
+  return lines.map((cue) => ({ ...cue, rowId: crypto.randomUUID() }));
+}
 export const newCue = (text = ""): Cue => ({
+  rowId: crypto.randomUUID(),
   words: [untimed(text)],
   translation: "",
   roman: "",
@@ -209,7 +214,13 @@ export function arrange(
       line,
       1,
       { ...cue, words: cue.words.slice(0, word) },
-      { ...cue, translation: "", roman: "", words: cue.words.slice(word) },
+      {
+        ...cue,
+        rowId: crypto.randomUUID(),
+        translation: "",
+        roman: "",
+        words: cue.words.slice(word),
+      },
     );
     index++;
   } else if (op === "join") {
@@ -227,7 +238,8 @@ export function arrange(
       ...cue,
       words: cue.words.map((w) => ({ ...w, start: null, end: null })),
     };
-    if (op === "copy") lines.splice(++index, 0, copy);
+    if (op === "copy")
+      lines.splice(++index, 0, { ...copy, rowId: crypto.randomUUID() });
     else lines[line] = copy;
   }
   return { ...score, lines, line: index, word: 0 };

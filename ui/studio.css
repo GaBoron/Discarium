@@ -67,7 +67,13 @@ main.making > :is(aside, article) {
   padding: 12px 6px;
   gap: 2px;
 }
+.cue-scroll,
+.inspector,
+.playback-preview {
+  position: relative;
+}
 .cue-row {
+  transition: background-color 0.18s;
   display: grid;
   grid-template-columns: 68px minmax(0, 1fr);
   gap: 8px;
@@ -111,6 +117,11 @@ main.making > :is(aside, article) {
 }
 .inspector {
   padding: 12px 16px;
+}
+.cue-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
 }
 .inspector .boundaries {
   display: grid;
@@ -178,9 +189,28 @@ main.making > :is(aside, article) {
   flex: none;
   background: var(--soft);
 }
-.secondary {
+.inspector .secondary {
+  flex: 1 0 auto;
+  grid-template-columns: 1fr;
+  grid-template-rows: repeat(2, minmax(68px, 1fr));
   margin-top: 18px;
   gap: 14px;
+}
+.secondary label {
+  display: flex;
+  flex-direction: column;
+}
+.secondary textarea {
+  flex: 1;
+  field-sizing: fixed;
+  max-height: none;
+  min-height: 41px;
+}
+@media (max-height: 900px) {
+  .inspector .secondary {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: minmax(68px, 1fr);
+  }
 }
 .status-strip {
   padding: 4px var(--inset);
@@ -360,9 +390,6 @@ main.making > :is(aside, article) {
 .tag-row input,
 .tag-row button {
   margin: 0;
-}
-.tag-row input:first-child {
-  width: 38%;
 }
 .tag-row span + input {
   width: 46%;

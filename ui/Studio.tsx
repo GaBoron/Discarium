@@ -1,3 +1,5 @@
+import { TransitionItem } from "./parts";
+import { WindowControls } from "./WindowControls";
 import {
   memo,
   useCallback,
@@ -19,12 +21,13 @@ import {
   Download,
   AudioLines,
 } from "lucide-react";
-import { WindowControls } from "./WindowControls";
+import { AnimatePresence, motion } from "motion/react";
 import { text as tr, message } from "./locale";
 import { title, type Track } from "./model";
-import { parseLyrics, renderLyrics, type Cue } from "./lyrics";
+import { parseLyrics, renderLyrics, type Metadata, type Cue } from "./lyrics";
 import {
   history,
+  identifyRows,
   replaceCue,
   updateWord,
   newCue,
@@ -67,11 +70,19 @@ export function Studio({
   const [search, lookup] = useState(false);
   const [options, configure] = useState(false);
   const [keys, rebind] = useState(loadKeys);
-  const metadata = now.metadata ?? [
-    ["musicName", title(track)],
-    ["artists", track.fields.artist || ""],
-    ["album", track.fields.album || ""],
+  const trackTags: Metadata = [
+    ["musicName", track.fields.title],
+    ["artists", track.fields.artist],
+    ["album", track.fields.album],
   ];
+  const metadata = trackTags.filter(([, value]) => value);
+  for (const tag of now.metadata ?? []) {
+    if (!trackTags.some(([key, value]) => key === tag[0] && value))
+      metadata.push(tag);
+  }
+  if (!metadata.some(([key]) => key === "musicName")) {
+    metadata.push(["musicName", title(track)]);
+  }
   const [error, report] = useState("");
   const [input, write] = useState<string>();
   const [jump, seek] = useState<{ ms: number }>();
@@ -98,7 +109,12 @@ export function Studio({
     dispatch({ type: "undo" });
   }
   useEffect(() => {
-    active.current?.scrollIntoView({ block: "nearest" });
+    active.current?.scrollIntoView({
+      block: "nearest",
+      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
   }, [line, word, lines]);
   async function read(text: string, first = false, autoSplit = true) {
     if (!text.trim()) {
@@ -111,8 +127,9 @@ export function Studio({
       const doc = await parseLyrics(text);
       const score = {
         ...blank,
-        lines:
+        lines: identifyRows(
           autoSplit && doc.format === "TXT" ? splitLines(doc.lines) : doc.lines,
+        ),
         metadata: doc.metadata?.length ? doc.metadata : undefined,
       };
       dispatch({ type: first ? "load" : "edit", score });
@@ -192,10 +209,7 @@ export function Studio({
         <button onClick={() => view(true)} aria-label={tr("打轴历史")}>
           <History />
         </button>
-        <button
-          onClick={() => configure(true)}
-          aria-label={tr("歌词信息与快捷键")}
-        >
+        <button onClick={() => configure(true)} aria-label={tr("快捷键")}>
           <SlidersHorizontal />
         </button>
         <button
@@ -256,19 +270,22 @@ export function Studio({
               <Plus />
             </button>
           </div>
-          <div className="scroll">
-            {lines.map((c, i) => (
-              <CueRow
-                key={i}
-                cue={c}
-                index={i}
-                word={i === line ? word : -1}
-                active={active}
-                select={select}
-                seek={seek}
-              />
-            ))}
-          </div>
+          <motion.div layoutScroll className="scroll cue-scroll">
+            <AnimatePresence mode="popLayout">
+              {lines.map((c, i) => (
+                <TransitionItem key={c.rowId} position={i}>
+                  <CueRow
+                    cue={c}
+                    index={i}
+                    word={i === line ? word : -1}
+                    active={active}
+                    select={select}
+                    seek={seek}
+                  />
+                </TransitionItem>
+              ))}
+            </AnimatePresence>
+          </motion.div>
           <div className="line offset">
             <small className="grow">{tr("整体偏移")}</small>
             {[-50, 50].map((n) => (
@@ -285,67 +302,77 @@ export function Studio({
         </section>
         <section className="column workbench">
           <div className="scroll inspector">
-            {cue ? (
-              <>
-                <div className="line">
-                  <small className="grow">
-                    {line + 1} / {lines.length} · {word + 1} /{" "}
-                    {cue.words.length}
-                  </small>
-                  <button
-                    aria-pressed={cue.duet}
-                    onClick={() => patch({ duet: !cue.duet })}
-                  >
-                    {tr("对唱")}
-                  </button>
-                  <button
-                    aria-pressed={cue.bg}
-                    onClick={() => patch({ bg: !cue.bg })}
-                  >
-                    {tr("背景人声")}
-                  </button>
-                  <button onClick={remove} aria-label={tr("移除本行")}>
-                    <Trash2 />
-                  </button>
-                </div>
-                <CueTools score={now} edit={edit} />
-                <div className="fields secondary">
-                  <label>
-                    {tr("翻译")}
-                    <textarea
-                      rows={1}
-                      value={cue.translation}
-                      onChange={(e) => patch({ translation: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    {tr("音译")}
-                    <textarea
-                      rows={1}
-                      value={cue.roman}
-                      onChange={(e) => patch({ roman: e.target.value })}
-                    />
-                  </label>
-                </div>
-              </>
-            ) : (
-              <div className="empty-score">
-                <AudioLines />
-                <h2>{tr("制作歌词")}</h2>
-                <div className="line">
-                  <button className="primary" onClick={() => write("")}>
-                    {tr("导入文本")}
-                  </button>
-                  <button disabled={busy} onClick={() => lookup(true)}>
-                    {tr("搜索歌词")}
-                  </button>
-                  <button className="pale" onClick={insert}>
-                    <Plus />
-                    {tr("插入一行")}
-                  </button>
-                </div>
-              </div>
-            )}
+            <AnimatePresence mode="popLayout">
+              {cue ? (
+                <TransitionItem
+                  className="cue-editor"
+                  key={cue.rowId}
+                  variant="panel"
+                >
+                  <div className="line">
+                    <small className="grow">
+                      {line + 1} / {lines.length} · {word + 1} /{" "}
+                      {cue.words.length}
+                    </small>
+                    <button
+                      aria-pressed={cue.duet}
+                      onClick={() => patch({ duet: !cue.duet })}
+                    >
+                      {tr("对唱")}
+                    </button>
+                    <button
+                      aria-pressed={cue.bg}
+                      onClick={() => patch({ bg: !cue.bg })}
+                    >
+                      {tr("背景人声")}
+                    </button>
+                    <button onClick={remove} aria-label={tr("移除本行")}>
+                      <Trash2 />
+                    </button>
+                  </div>
+                  <CueTools score={now} edit={edit} />
+                  <div className="fields secondary">
+                    <label>
+                      {tr("翻译")}
+                      <textarea
+                        rows={1}
+                        value={cue.translation}
+                        onChange={(e) => patch({ translation: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      {tr("音译")}
+                      <textarea
+                        rows={1}
+                        value={cue.roman}
+                        onChange={(e) => patch({ roman: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                </TransitionItem>
+              ) : (
+                <TransitionItem
+                  key="empty"
+                  className="empty-score"
+                  variant="panel"
+                >
+                  <AudioLines />
+                  <h2>{tr("制作歌词")}</h2>
+                  <div className="line">
+                    <button className="primary" onClick={() => write("")}>
+                      {tr("导入文本")}
+                    </button>
+                    <button disabled={busy} onClick={() => lookup(true)}>
+                      {tr("搜索歌词")}
+                    </button>
+                    <button className="pale" onClick={insert}>
+                      <Plus />
+                      {tr("插入一行")}
+                    </button>
+                  </div>
+                </TransitionItem>
+              )}
+            </AnimatePresence>
           </div>
         </section>
       </div>
@@ -385,61 +412,65 @@ export function Studio({
         undo={undo}
         jump={jump}
       />
-      {exporting && (
-        <ConvertLyrics
-          score={{ format: tr("制作歌词"), lines, metadata }}
-          close={() => setExporting(false)}
-        />
-      )}
-      {search && (
-        <Lookup
-          lyrics
-          draft={track}
-          close={() => lookup(false)}
-          apply={(t) => void read(t.fields.lyrics)}
-        />
-      )}
-      {snapshots && (
-        <ScoreHistory
-          score={now}
-          path={track.path}
-          close={() => view(false)}
-          restore={(s) => {
-            edit(s);
-            view(false);
-          }}
-        />
-      )}
-      {options && (
-        <StudioOptions
-          metadata={metadata}
-          keys={keys}
-          close={() => configure(false)}
-          save={(tags, bindings) => {
-            localStorage.setItem("timingKeys", JSON.stringify(bindings));
-            rebind(bindings);
-            if (JSON.stringify(tags) !== JSON.stringify(metadata))
-              edit({ ...now, metadata: tags });
-            configure(false);
-          }}
-        />
-      )}
-      {input !== undefined && (
-        <ImportText
-          initial={input}
-          error={error}
-          busy={busy}
-          read={(text, split) => void read(text, false, split)}
-          apply={(lines) => {
-            edit({ ...blank, lines });
-            write(undefined);
-          }}
-          close={() => {
-            write(undefined);
-            report("");
-          }}
-        />
-      )}
+      <AnimatePresence>
+        {exporting && (
+          <ConvertLyrics
+            key="ConvertLyrics"
+            score={{ format: tr("制作歌词"), lines, metadata }}
+            close={() => setExporting(false)}
+          />
+        )}
+        {search && (
+          <Lookup
+            key="Lookup"
+            lyrics
+            draft={track}
+            close={() => lookup(false)}
+            apply={(t) => void read(t.fields.lyrics)}
+          />
+        )}
+        {snapshots && (
+          <ScoreHistory
+            key="ScoreHistory"
+            score={now}
+            path={track.path}
+            close={() => view(false)}
+            restore={(s) => {
+              edit({ ...s, lines: identifyRows(s.lines) });
+              view(false);
+            }}
+          />
+        )}
+        {options && (
+          <StudioOptions
+            key="StudioOptions"
+            keys={keys}
+            close={() => configure(false)}
+            save={(bindings) => {
+              localStorage.setItem("timingKeys", JSON.stringify(bindings));
+              rebind(bindings);
+              configure(false);
+            }}
+          />
+        )}
+        {input !== undefined && (
+          <ImportText
+            key="ImportText"
+            initial={input}
+            error={error}
+            busy={busy}
+            read={(text, split) => void read(text, false, split)}
+            apply={(lines) => {
+              edit({ ...blank, lines });
+              write(undefined);
+            }}
+            close={() => {
+              write(undefined);
+              report("");
+            }}
+          />
+        )}
+      </AnimatePresence>
     </section>
   );
 }

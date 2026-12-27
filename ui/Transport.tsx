@@ -1,3 +1,5 @@
+import { TransitionItem } from "./parts";
+import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Play, Pause, Repeat, SkipBack, SkipForward } from "lucide-react";
 import { text as tr, message } from "./locale";
@@ -253,42 +255,44 @@ function PlaybackPreview({ lines, time }: { lines: Cue[]; time: number }) {
   });
   return (
     <div className="playback-preview">
-      {playing.slice(-2).map((cue, i) => (
-        <div key={i} className={cue.duet ? "duet" : ""}>
-          <strong>
-            {cue.bg ? "(" : ""}
-            {cue.words.map((w, j) => {
-              const start = w.start;
-              const end = w.end ?? cue.words[j + 1]?.start;
-              const progress =
-                start == null || time < start
-                  ? 0
-                  : end == null || end <= start
-                    ? 100
-                    : Math.min(100, ((time - start) * 100) / (end - start));
-              return (
-                <span
-                  key={j}
-                  style={{
-                    backgroundImage:
-                      "linear-gradient(90deg,var(--blue) " +
-                      progress +
-                      "%, var(--grey) " +
-                      progress +
-                      "%)",
-                  }}
-                >
-                  {w.text}
-                </span>
-              );
-            })}
-            {cue.bg ? ")" : ""}
-          </strong>
-          <small>
-            {[cue.translation, cue.roman].filter(Boolean).join(" · ")}
-          </small>
-        </div>
-      ))}
+      <AnimatePresence mode="popLayout">
+        {playing.slice(-2).map((cue) => (
+          <TransitionItem key={cue.rowId} className={cue.duet ? "duet" : ""}>
+            <strong>
+              {cue.bg ? "(" : ""}
+              {cue.words.map((w, j) => {
+                const start = w.start;
+                const end = w.end ?? cue.words[j + 1]?.start;
+                const progress =
+                  start == null || time < start
+                    ? 0
+                    : end == null || end <= start
+                      ? 100
+                      : Math.min(100, ((time - start) * 100) / (end - start));
+                return (
+                  <span
+                    key={j}
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(90deg,var(--blue) " +
+                        progress +
+                        "%, var(--grey) " +
+                        progress +
+                        "%)",
+                    }}
+                  >
+                    {w.text}
+                  </span>
+                );
+              })}
+              {cue.bg ? ")" : ""}
+            </strong>
+            <small>
+              {[cue.translation, cue.roman].filter(Boolean).join(" · ")}
+            </small>
+          </TransitionItem>
+        ))}
+      </AnimatePresence>
     </div>
   );
 }
