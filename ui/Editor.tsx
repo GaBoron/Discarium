@@ -23,7 +23,6 @@ export function Editor({
   undo,
   lookup,
   convert,
-  makeLyrics,
   studio,
   report,
 }: {
@@ -33,7 +32,6 @@ export function Editor({
   save: () => void;
   undo: () => void;
   convert: () => void;
-  makeLyrics: () => void;
   studio: () => void;
   lookup: (lyrics?: boolean) => void;
   report: (s: string) => void;
@@ -150,7 +148,6 @@ export function Editor({
                       <PenLine />
                       {tr("制作歌词")}
                     </button>
-                    <button onClick={makeLyrics}>{tr("逐行打点")}</button>
                     <button disabled={!draft.fields.lyrics} onClick={convert}>
                       {tr("格式转换")}
                     </button>

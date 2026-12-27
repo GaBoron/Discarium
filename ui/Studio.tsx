@@ -202,7 +202,7 @@ export function Studio({
           >
             <Square />
           </button>
-          <button aria-label={tr("关闭")} onClick={back}>
+          <button aria-label={tr("关闭")} onClick={() => win.close()}>
             <X />
           </button>
         </div>

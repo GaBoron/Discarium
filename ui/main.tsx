@@ -25,7 +25,7 @@ import { Sidebar } from "./Sidebar";
 import { ConvertLyrics } from "./ConvertLyrics";
 import { Editor } from "./Editor";
 import { Lookup } from "./Lookup";
-import { TimingWindow, openTiming, focusTiming } from "./TimingWindow";
+import { Studio } from "./Studio";
 import { Batch } from "./Batch";
 import "./style.css";
 import "./tips";
@@ -63,6 +63,18 @@ function App() {
   const answer = useRef<(ok: boolean) => void>(undefined);
   function discard(exiting = false) {
     if (answer.current) return false;
+    if (panel === "studio") {
+      ask(
+        tr(
+          exiting
+            ? "放弃打轴和未保存的标签修改并退出？"
+            : "离开制作页并放弃未应用的编辑？",
+        ),
+      );
+      return new Promise<boolean>((resolve) => {
+        answer.current = resolve;
+      });
+    }
     if (!dirty) return true;
     ask(
       exiting
@@ -92,12 +104,7 @@ function App() {
     const unlisten = win.onCloseRequested((e) => {
       const v = active.current;
       if (v.writing || v.panel === "batch") return e.preventDefault();
-      if (v.panel === "studio") {
-        e.preventDefault();
-        void focusTiming();
-        return;
-      }
-      if (v.dirty) {
+      if (v.panel === "studio" || v.dirty) {
         e.preventDefault();
         Promise.resolve(v.discard(true)).then((ok) => {
           if (ok) quitting.current = true;
@@ -116,21 +123,12 @@ function App() {
     }
   }, [notice]);
   function launchStudio() {
-    launchTiming(false);
-  }
-  function launchTiming(line: boolean) {
     if (!draft || busy || writing || panel) return;
     ++serial.current;
     show("studio");
-    openTiming(draft, line, (lyrics) => {
-      update((current) =>
-        current?.path === draft.path
-          ? { ...current, fields: { ...current.fields, lyrics } }
-          : current,
-      );
-    })
-      .catch((e) => report(message(e)))
-      .finally(() => show(""));
+  }
+  async function navigate(destination: string) {
+    if (panel !== "studio" || (await discard())) show(destination);
   }
   async function open(t: Track, force = false, row?: HTMLElement) {
     if (
@@ -198,30 +196,38 @@ function App() {
   }
   return (
     <MotionConfig transition={spring} reducedMotion="user">
-      <motion.main initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-        <div className="rail" inert={panel === "studio"} data-tauri-drag-region>
+      <motion.main
+        className={panel === "studio" ? "making" : ""}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+      >
+        <div className="rail" data-tauri-drag-region>
           <div className="logo" data-tip="Discarium">
             <Disc3 />
           </div>
           <button
             aria-label={tr("我的音乐")}
-            aria-pressed={!["folders", "settings"].includes(panel)}
-            onClick={() => show("")}
+            aria-pressed={!["folders", "settings", "studio"].includes(panel)}
+            onClick={() => navigate("")}
           >
             <LibraryBig />
           </button>
           <button
             aria-label={tr("制作歌词")}
             disabled={!draft || busy || writing}
+            aria-pressed={panel === "studio"}
             onClick={launchStudio}
           >
             <AudioWaveform />
           </button>
-          <button aria-label={tr("音乐文件夹")} onClick={() => show("folders")}>
+          <button
+            aria-label={tr("音乐文件夹")}
+            onClick={() => navigate("folders")}
+          >
             <FolderOpen />
           </button>
           <div className="grow" data-tauri-drag-region />
-          <button aria-label={tr("设置")} onClick={() => show("settings")}>
+          <button aria-label={tr("设置")} onClick={() => navigate("settings")}>
             <Settings2 />
           </button>
         </div>
@@ -316,7 +322,6 @@ function App() {
                     ++serial.current;
                     show("convert");
                   }}
-                  makeLyrics={() => launchTiming(true)}
                   lookup={(lyrics) => {
                     ++serial.current;
                     show(lyrics ? "lyrics" : "lookup");
@@ -472,10 +477,16 @@ function App() {
               }}
             />
           )}
-          {panel === "studio" && (
-            <button className="toast" onClick={focusTiming}>
-              {tr("回到打轴窗口")}
-            </button>
+          {panel === "studio" && draft && (
+            <Studio
+              key={draft.path}
+              track={draft}
+              back={() => navigate("")}
+              apply={(lyrics) => {
+                update({ ...draft, fields: { ...draft.fields, lyrics } });
+                show("");
+              }}
+            />
           )}
           {panel === "batch" && (
             <Batch
@@ -558,6 +569,4 @@ function App() {
     </MotionConfig>
   );
 }
-createRoot(document.getElementById("root")!).render(
-  win.label === "studio" ? <TimingWindow /> : <App />,
-);
+createRoot(document.getElementById("root")!).render(<App />);

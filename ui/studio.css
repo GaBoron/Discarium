@@ -1,28 +1,29 @@
+main.making > :is(aside, article) {
+  display: none;
+}
 .studio.column {
-  position: fixed;
-  inset: 0;
-  height: 100dvh;
+  grid-column: 2 / -1;
+  grid-row: 1;
+  min-height: 0;
   background: var(--surface);
 }
-.studio header {
+.studio > header {
   padding: 0 0 0 12px;
   border-bottom: 1px solid var(--line);
 }
-.studio header b {
+.studio > header b {
   max-width: 38vw;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: 16px;
 }
-.studio header > svg {
+.studio > header > svg {
   color: var(--blue);
 }
-.studio header button,
+.studio > header button,
 .deck button {
   flex-shrink: 0;
-}
-.sheet.timing-window {
-  width: 100%;
-  inset: 0;
-  padding-top: 20px;
 }
 .score-grid {
   display: grid;
@@ -287,4 +288,16 @@
 .wave .boundary.end::before {
   top: auto;
   bottom: 0;
+}
+.studio .boundaries {
+  flex-wrap: wrap;
+}
+.studio .boundaries .grow {
+  min-width: 110px;
+}
+.studio > header .primary {
+  padding-inline: 12px;
+}
+.studio .status-strip small {
+  white-space: normal;
 }

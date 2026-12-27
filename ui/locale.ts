@@ -26,7 +26,8 @@ const english: Record<string, string> = {
   编辑器加载超时: "Editor timed out",
   "加载失败 · ": "Load failed · ",
   请先添加歌词行: "Add a lyric line first",
-  回到打轴窗口: "Show timing window",
+  "放弃打轴和未保存的标签修改并退出？":
+    "Discard studio edits and unsaved tags and quit?",
   返回曲库: "Back to library",
   "正在载入音频…": "Loading audio…",
   "应用 TTML 到草稿": "Apply TTML to draft",
@@ -144,7 +145,6 @@ const english: Record<string, string> = {
   管理封面: "Manage artwork",
   未知专辑: "Unknown album",
   基本标签: "Tags",
-  逐行打点: "Time lines",
   导入文本: "Import",
   导出: "Export",
   更换封面: "Replace artwork",
