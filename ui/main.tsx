@@ -18,7 +18,8 @@ import {
   AudioLines,
 } from "lucide-react";
 import { api, diff, file, names, type Library, type Track } from "./model";
-import { spring, Sheet } from "./parts";
+import { UpdatePreference } from "./UpdatePreference";
+import { spring, Sheet, Preference } from "./parts";
 import { Picker } from "./Picker";
 import { Sidebar } from "./Sidebar";
 import { ConvertLyrics } from "./ConvertLyrics";
@@ -412,8 +413,7 @@ function App() {
               close={() => show("")}
             >
               <div className="scroll">
-                <div className="line preference">
-                  <b>{tr("外观")}</b>
+                <Preference label={tr("外观")}>
                   <Picker
                     label={tr("外观")}
                     value={theme === "dark" ? tr("深色") : tr("浅色")}
@@ -425,9 +425,8 @@ function App() {
                       localStorage.setItem("theme", mode);
                     }}
                   />
-                </div>
-                <div className="line preference">
-                  <b>{tr("语言")}</b>
+                </Preference>
+                <Preference label={tr("语言")}>
                   <Picker
                     label={tr("语言")}
                     options={["简体中文", "English"]}
@@ -439,7 +438,8 @@ function App() {
                       setLocale(language);
                     }}
                   />
-                </div>
+                </Preference>
+                <UpdatePreference />
               </div>
             </Sheet>
           )}

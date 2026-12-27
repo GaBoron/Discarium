@@ -4,6 +4,7 @@ mod library;
 mod lyrics;
 mod online;
 mod tags;
+mod updates;
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use library::{Library, Snapshot};
@@ -188,12 +189,24 @@ async fn export_file(value: String, image: bool, format: Option<String>) -> Resu
     })
     .await
 }
+#[tauri::command]
+async fn check_update() -> Result<updates::Update, String> {
+    work(updates::check).await
+}
+
+#[tauri::command]
+fn open_release(tag: Option<String>, download: bool) -> Result<(), String> {
+    updates::open(tag.as_deref(), download).map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(
             Library::new().expect("曲库初始化失败"),
         )))
         .invoke_handler(tauri::generate_handler![
+            check_update,
+            open_release,
             scan,
             open_track,
             allow_preview,

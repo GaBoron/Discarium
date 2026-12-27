@@ -303,3 +303,51 @@ fn provider_artwork() {
         }
     });
 }
+
+#[path = "../src-tauri/src/updates.rs"]
+mod updates;
+
+#[test]
+fn release_detection() -> anyhow::Result<()> {
+    use updates::{Update, inspect, release_url};
+    let releases = "https://github.com/GaBoron/Discarium/releases";
+    let skip = |_: &str| panic!("unexpected asset request");
+    assert_eq!(inspect(releases, "0.1.0", skip)?, Update::Unpublished);
+    for tag in ["0.1.0", "v0.0.9"] {
+        assert_eq!(
+            inspect(&format!("{releases}/tag/{tag}"), "0.1.0", skip)?,
+            Update::Current
+        );
+    }
+    for tag in ["v0.10.0", "0.10.0"] {
+        for asset in [true, false] {
+            let result = inspect(&format!("{releases}/tag/{tag}"), "0.9.9", |url| {
+                assert_eq!(
+                    url,
+                    format!("{releases}/download/{tag}/Discarium-0.10.0.exe")
+                );
+                Ok(asset)
+            })?;
+            assert_eq!(
+                result,
+                Update::Available {
+                    tag: tag.into(),
+                    asset
+                }
+            );
+        }
+    }
+    assert!(inspect("https://example.org/tag/v1.0.0", "0.1.0", skip).is_err());
+    for tag in ["v1.2", "v1.2.3-beta", "1.0.0/../x", "1.0.0?url=x"] {
+        assert!(release_url(Some(tag), true).is_err());
+    }
+    assert!(release_url(None, true).is_err());
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires public GitHub release access"]
+fn github_release_check() -> anyhow::Result<()> {
+    println!("{:?}", updates::check()?);
+    Ok(())
+}

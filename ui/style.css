@@ -971,8 +971,20 @@ body {
 [data-theme="dark"] .scroll {
   scrollbar-color: #fff3 transparent;
 }
-.preference {
+.preference > .line {
   justify-content: space-between;
+}
+.preference .feedback {
+  margin-top: 8px;
+  line-height: 1.5;
+  color: var(--grey);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.preference .feedback .line {
+  flex-wrap: wrap;
+}
+.preference {
   margin: 12px 0;
 }
 .preference:first-child {

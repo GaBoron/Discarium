@@ -13,6 +13,26 @@ export const spring = {
   duration: 0.26,
   ease: [0.2, 0.76, 0.24, 1],
 } as const;
+export function Preference({
+  label,
+  children,
+  detail,
+}: {
+  label: string;
+  children: ReactNode;
+  detail?: ReactNode;
+}) {
+  return (
+    <div className="preference">
+      <div className="line">
+        <b className="grow">{label}</b>
+        {children}
+      </div>
+      {detail}
+    </div>
+  );
+}
+
 export function ActionBar({
   tools,
   children,
