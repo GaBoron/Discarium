@@ -98,11 +98,7 @@ export function FieldsForm({
       {Object.entries(keys)
         .filter(([k]) => k !== "lyrics")
         .map(([k, label]) => (
-          <motion.label
-            layout="position"
-            key={k}
-            className={k === "comment" ? "wide" : ""}
-          >
+          <label key={k} className={k === "comment" ? "wide" : ""}>
             {tr(label)}
             <textarea
               rows={k === "comment" ? 3 : 1}
@@ -110,7 +106,7 @@ export function FieldsForm({
               value={values[k] || ""}
               onChange={(e) => change(k, e.target.value)}
             />
-          </motion.label>
+          </label>
         ))}
     </div>
   );
