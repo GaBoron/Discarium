@@ -1,3 +1,4 @@
+import { text as tr, message } from "./locale";
 import { useLayoutEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowLeft, Check, Minus, Square, X } from "lucide-react";
@@ -26,7 +27,7 @@ export function Studio({
   const win = getCurrentWindow();
   useLayoutEffect(() => {
     let active = true;
-    const timeout = setTimeout(() => report("编辑器加载超时"), 30000);
+    const timeout = setTimeout(() => report(tr("编辑器加载超时")), 30000);
     async function connect(event: Event) {
       const detail = (event as CustomEvent<{ source: Window; api: Bridge }>)
         .detail;
@@ -46,7 +47,7 @@ export function Studio({
         const blob = await response.blob();
         if (active) await editor.audio(blob, file(track.path));
       } catch (e) {
-        if (active) report("加载失败 · " + String(e));
+        if (active) report(tr("加载失败 · ") + message(e));
       } finally {
         if (active) setLoading(false);
       }
@@ -62,9 +63,9 @@ export function Studio({
     try {
       const value = bridge?.export();
       if (value) apply(value);
-      else report("请先添加歌词行");
+      else report(tr("请先添加歌词行"));
     } catch (e) {
-      report(String(e));
+      report(message(e));
     }
   }
   return (
@@ -77,23 +78,26 @@ export function Studio({
       <header data-tauri-drag-region>
         <button onClick={back}>
           <ArrowLeft />
-          返回曲库
+          {tr("返回曲库")}
         </button>
         <b>{title(track)}</b>
         <div className="grow" data-tauri-drag-region />
-        {loading && !error && <small>正在载入音频…</small>}
+        {loading && !error && <small>{tr("正在载入音频…")}</small>}
         <button className="primary" disabled={!bridge} onClick={commit}>
           <Check />
-          应用 TTML 到草稿
+          {tr("应用 TTML 到草稿")}
         </button>
         <div className="window">
-          <button title="最小化" onClick={() => win.minimize()}>
+          <button title={tr("最小化")} onClick={() => win.minimize()}>
             <Minus />
           </button>
-          <button title="最大化或还原" onClick={() => win.toggleMaximize()}>
+          <button
+            title={tr("最大化或还原")}
+            onClick={() => win.toggleMaximize()}
+          >
             <Square />
           </button>
-          <button title="关闭" onClick={() => win.close()}>
+          <button title={tr("关闭")} onClick={() => win.close()}>
             <X />
           </button>
         </div>

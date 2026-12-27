@@ -970,3 +970,29 @@ body {
       border-color 0.22s;
   }
 }
+
+:lang(en) .lyrics .line {
+  gap: 3px;
+}
+:lang(en) .lyrics .line button {
+  padding-inline: 7px;
+}
+:lang(en) .compare {
+  grid-template-columns: 22px 100px 1fr 1fr;
+}
+:lang(en) .counter {
+  font-size: 12px;
+  padding-inline: 11px;
+}
+:lang(en) .counter .picker button {
+  font-size: 12px;
+}
+:lang(en) .editor footer {
+  gap: 4px;
+}
+:lang(en) .editor footer button {
+  white-space: nowrap;
+}
+:lang(en) .sheet.confirm h2 {
+  line-height: 1.35;
+}

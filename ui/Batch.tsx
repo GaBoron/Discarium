@@ -1,3 +1,4 @@
+import { text as tr, message } from "./locale";
 import { motion, AnimatePresence } from "motion/react";
 import { useState } from "react";
 import { api, names, title, type Track, type Fields } from "./model";
@@ -27,7 +28,7 @@ export function Batch({
       try {
         await api.save(t, changes);
       } catch (e) {
-        issues.push(title(t) + " · " + String(e));
+        issues.push(title(t) + " · " + message(e));
       }
       progress(++done);
     }
@@ -40,7 +41,7 @@ export function Batch({
     if (errors) refresh();
   }
   return (
-    <Sheet title={"批量编辑 · " + items.length + " 首"} close={dismiss}>
+    <Sheet title={tr("批量编辑 · ") + items.length + tr(" 首")} close={dismiss}>
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={errors ? "done" : review ? "review" : "form"}
@@ -51,19 +52,25 @@ export function Batch({
         >
           {errors ? (
             <>
-              <h3>已保存 {items.length - errors.length} 首</h3>
+              <h3>
+                {tr("已保存 ")}
+                {items.length - errors.length}
+                {tr(" 首")}
+              </h3>
               {errors.map((v, i) => (
-                <p key={i}>{v}</p>
+                <p key={i}>{message(v)}</p>
               ))}
             </>
           ) : review ? (
             <>
               <p>
-                下列字段会覆盖所选歌曲的原值。每首歌将在原目录保留一份备份。
+                {tr(
+                  "下列字段会覆盖所选歌曲的原值。每首歌将在原目录保留一份备份。",
+                )}
               </p>
               {Object.entries(changes).map(([k, v]) => (
                 <p key={k}>
-                  {names[k]}　<b>{v}</b>
+                  {tr(names[k])}　<b>{v}</b>
                 </p>
               ))}
               <hr />
@@ -73,7 +80,7 @@ export function Batch({
             </>
           ) : (
             <>
-              <p>留空的字段保持原值</p>
+              <p>{tr("留空的字段保持原值")}</p>
               <FieldsForm
                 keys={names}
                 values={values}
@@ -88,7 +95,7 @@ export function Batch({
           disabled={busy}
           onClick={review && !errors ? () => confirm(false) : dismiss}
         >
-          {errors ? "完成" : review ? "返回" : "取消"}
+          {errors ? tr("完成") : review ? tr("返回") : tr("取消")}
         </button>
         {!errors && (
           <button
@@ -99,8 +106,8 @@ export function Batch({
             {busy
               ? count + " / " + items.length
               : review
-                ? "确认写入"
-                : "预览更改"}
+                ? tr("确认写入")
+                : tr("预览更改")}
           </button>
         )}
       </footer>

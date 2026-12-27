@@ -1,3 +1,4 @@
+import { text as tr, message } from "./locale";
 import { LyricCode } from "./LyricCode";
 import { Picker } from "./Picker";
 import { useState } from "react";
@@ -60,7 +61,7 @@ export function Lookup({
     const failures: string[] = [];
     groups.forEach((result, index) => {
       if (result.status === "fulfilled") matches.push(...result.value);
-      else failures.push(targets[index] + " · " + String(result.reason));
+      else failures.push(tr(targets[index]) + " · " + message(result.reason));
     });
     if (targets.length > 1)
       matches.sort(
@@ -73,14 +74,14 @@ export function Lookup({
     setBusy(false);
   }
   async function preview(c: Match) {
-    if (!c.id) return setError("此版本缺少曲目编号");
+    if (!c.id) return setError(tr("此版本缺少曲目编号"));
     setBusy(true);
     setError("");
     try {
       const value = await api.lyrics(c.id, c.source);
       setCandidate({ ...c, fields: { ...c.fields, lyrics: value } });
     } catch (e) {
-      setError(String(e));
+      setError(message(e));
     } finally {
       setBusy(false);
     }
@@ -116,14 +117,14 @@ export function Lookup({
       });
       close();
     } catch (e) {
-      setError("封面下载失败，可取消勾选封面后重试。" + String(e));
+      setError(tr("封面下载失败，可取消勾选封面后重试。") + message(e));
     } finally {
       setBusy(false);
     }
   }
   return (
     <Sheet
-      title={lyrics ? "搜索歌词" : "在线匹配"}
+      title={lyrics ? tr("搜索歌词") : tr("在线匹配")}
       close={() => {
         if (!busy) close();
       }}
@@ -147,34 +148,38 @@ export function Lookup({
               <input
                 disabled={busy}
                 autoFocus
-                aria-label="关键词"
+                aria-label={tr("关键词")}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
               <Picker
-                label="匹配平台"
+                label={tr("匹配平台")}
                 disabled={busy}
-                value={source}
+                value={tr(source)}
                 onChange={(s) => {
                   setResults(undefined);
-                  setSource(s);
+                  setSource(
+                    ["全部来源", ...sources].find((key) => tr(key) === s)!,
+                  );
                 }}
-                options={["全部来源", ...sources]}
+                options={["全部来源", ...sources].map(tr)}
               />
               <button className="primary" disabled={busy}>
                 <Search />
-                搜索
+                {tr("搜索")}
               </button>
             </form>
             <div className="scroll">
               {!results ? (
                 <p>
                   {busy
-                    ? "正在搜索…"
-                    : "输入歌名、歌手或专辑名。点击搜索后向所选平台发送关键词，全部来源会同时查询所有列出的平台。"}
+                    ? tr("正在搜索…")
+                    : tr(
+                        "输入歌名、歌手或专辑名。点击搜索后向所选平台发送关键词，全部来源会同时查询所有列出的平台。",
+                      )}
                 </p>
               ) : !results.length ? (
-                <p>未找到匹配曲目，请更换关键词或平台</p>
+                <p>{tr("未找到匹配曲目，请更换关键词或平台")}</p>
               ) : (
                 results.map((c, i) => (
                   <motion.button
@@ -190,7 +195,7 @@ export function Lookup({
                     <span className="grow">
                       <b>{c.fields.title}</b>
                       <small>
-                        {c.source} · {c.fields.artist} · {c.fields.album}
+                        {tr(c.source)} · {c.fields.artist} · {c.fields.album}
                       </small>
                     </span>
                     <small>{duration(c.seconds)}</small>
@@ -209,7 +214,7 @@ export function Lookup({
             <div className="line">
               <button onClick={() => setCandidate(undefined)}>
                 <ChevronLeft />
-                返回
+                {tr("返回")}
               </button>
               <b>
                 {candidate.fields.title} · {candidate.fields.artist}
@@ -219,8 +224,8 @@ export function Lookup({
             <footer>
               <small>
                 {draft.fields.lyrics
-                  ? "将替换草稿中的歌词"
-                  : "保存标签后写入文件"}
+                  ? tr("将替换草稿中的歌词")
+                  : tr("保存标签后写入文件")}
               </small>
               <button
                 className="primary"
@@ -235,7 +240,7 @@ export function Lookup({
                   close();
                 }}
               >
-                应用到草稿
+                {tr("应用到草稿")}
               </button>
             </footer>
           </motion.div>
@@ -256,11 +261,15 @@ export function Lookup({
                 }}
               >
                 <ChevronLeft />
-                返回
+                {tr("返回")}
               </button>
               <div className="grow" />
-              <button onClick={() => choose(candidate, true)}>只补缺失</button>
-              <button onClick={() => choose(candidate, false)}>全选</button>
+              <button onClick={() => choose(candidate, true)}>
+                {tr("只补缺失")}
+              </button>
+              <button onClick={() => choose(candidate, false)}>
+                {tr("全选")}
+              </button>
             </div>
             <div className="scroll">
               {[...Object.keys(candidate.fields), "cover"].map((k) => {
@@ -287,7 +296,7 @@ export function Lookup({
                     >
                       <Check />
                     </span>
-                    {names[k] || "封面"}
+                    {tr(names[k] || "封面")}
                     {image ? (
                       <>
                         <Cover path="" src={draft.cover} />
@@ -304,14 +313,14 @@ export function Lookup({
               })}
             </div>
             <footer>
-              <small>原值 → 在线候选</small>
+              <small>{tr("原值 → 在线候选")}</small>
               <button
                 disabled={busy || !selected.length}
                 className="primary"
                 onClick={merge}
               >
                 <ArrowDownToLine />
-                {busy ? "正在导入" : "应用到草稿"}
+                {busy ? tr("正在导入") : tr("应用到草稿")}
               </button>
             </footer>
           </motion.div>

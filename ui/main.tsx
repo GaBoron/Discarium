@@ -1,3 +1,4 @@
+import { text as tr, message } from "./locale";
 import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -30,9 +31,12 @@ import "./style.css";
 import { focusCover } from "./coverMotion";
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 const win = getCurrentWindow();
+document.documentElement.lang =
+  localStorage.getItem("locale") === "en-US" ? "en-US" : "zh-CN";
 document.documentElement.dataset.theme =
   localStorage.getItem("theme") || "light";
 function App() {
+  const [locale, setLocale] = useState(document.documentElement.lang);
   const [theme, setTheme] = useState(document.documentElement.dataset.theme);
   const [lib, setLib] = useState<Library>({
     roots: [],
@@ -61,10 +65,10 @@ function App() {
     if (!dirty && panel !== "studio") return true;
     ask(
       !exiting && panel === "studio"
-        ? "离开制作页并放弃未应用的编辑？"
+        ? tr("离开制作页并放弃未应用的编辑？")
         : exiting
-          ? "放弃未保存的修改并退出？"
-          : "放弃这首歌尚未保存的修改？",
+          ? tr("放弃未保存的修改并退出？")
+          : tr("放弃这首歌尚未保存的修改？"),
     );
     return new Promise<boolean>((resolve) => {
       answer.current = resolve;
@@ -125,7 +129,7 @@ function App() {
       setTrack(next);
       update(next);
     } catch (e) {
-      if (id === serial.current) report(String(e));
+      if (id === serial.current) report(message(e));
     }
   }
   async function scan(
@@ -148,7 +152,7 @@ function App() {
         update(undefined);
       }
     } catch (e) {
-      report(String(e));
+      report(message(e));
     } finally {
       setBusy(false);
     }
@@ -166,11 +170,11 @@ function App() {
       setTrack(next);
       update(next);
       show("");
-      report("标签已保存，原文件已备份");
+      report(tr("标签已保存，原文件已备份"));
       setLib(await api.scan());
     } catch (e) {
       show("");
-      report(String(e));
+      report(message(e));
     } finally {
       write(false);
     }
@@ -183,24 +187,24 @@ function App() {
             <Disc3 />
           </div>
           <button
-            title="我的音乐"
+            title={tr("我的音乐")}
             aria-pressed={!["folders", "settings"].includes(panel)}
             onClick={() => show("")}
           >
             <LibraryBig />
           </button>
           <button
-            title="制作歌词"
+            title={tr("制作歌词")}
             disabled={!draft || busy || writing}
             onClick={launchStudio}
           >
             <AudioWaveform />
           </button>
-          <button title="音乐文件夹" onClick={() => show("folders")}>
+          <button title={tr("音乐文件夹")} onClick={() => show("folders")}>
             <FolderOpen />
           </button>
           <div className="grow" data-tauri-drag-region />
-          <button title="设置" onClick={() => show("settings")}>
+          <button title={tr("设置")} onClick={() => show("settings")}>
             <Settings2 />
           </button>
         </div>
@@ -227,19 +231,25 @@ function App() {
             <div className="grow" data-tauri-drag-region />
             {busy && progress[1] > 0 && <small>{progress.join(" / ")}</small>}
             {!!lib.warnings.length && (
-              <button title="查看扫描提示" onClick={() => show("folders")}>
+              <button
+                title={tr("查看扫描提示")}
+                onClick={() => show("folders")}
+              >
                 <TriangleAlert />
                 {lib.warnings.length}
               </button>
             )}
             <div className="window">
-              <button title="最小化" onClick={() => win.minimize()}>
+              <button title={tr("最小化")} onClick={() => win.minimize()}>
                 <Minus />
               </button>
-              <button title="最大化或还原" onClick={() => win.toggleMaximize()}>
+              <button
+                title={tr("最大化或还原")}
+                onClick={() => win.toggleMaximize()}
+              >
                 <Square />
               </button>
-              <button title="关闭" onClick={() => win.close()}>
+              <button title={tr("关闭")} onClick={() => win.close()}>
                 <X />
               </button>
             </div>
@@ -280,13 +290,13 @@ function App() {
               <div className="record">
                 <Disc3 className={busy ? "spin" : ""} />
               </div>
-              <h2>{busy ? "正在扫描音乐" : "把音乐带到这里"}</h2>
+              <h2>{busy ? tr("正在扫描音乐") : tr("把音乐带到这里")}</h2>
               <p>
                 {busy
                   ? progress[1]
-                    ? "已处理 " + progress.join(" / ") + " 首"
-                    : "正在读取曲目标签与封面"
-                  : "添加存放音乐的文件夹，开始整理标签和封面。"}
+                    ? tr("已处理 ") + progress.join(" / ") + tr(" 首")
+                    : tr("正在读取曲目标签与封面")
+                  : tr("添加存放音乐的文件夹，开始整理标签和封面。")}
               </p>
               <button
                 className="primary"
@@ -294,7 +304,7 @@ function App() {
                 onClick={() => scan(true)}
               >
                 <FolderPlus />
-                添加文件夹
+                {tr("添加文件夹")}
               </button>
             </motion.div>
           )}
@@ -303,12 +313,16 @@ function App() {
           {panel === "folders" && (
             <Sheet
               key={panel}
-              title="音乐文件夹"
+              title={tr("音乐文件夹")}
               origin="left"
               close={() => show("")}
             >
               <div className="scroll">
-                <p>自动扫描子文件夹。移除文件夹只会更新曲库，不会删除音乐。</p>
+                <p>
+                  {tr(
+                    "自动扫描子文件夹。移除文件夹只会更新曲库，不会删除音乐。",
+                  )}
+                </p>
                 {lib.roots.map((p) => (
                   <motion.div layout key={p} className="folder">
                     <Folder />
@@ -317,7 +331,7 @@ function App() {
                       <p>{p}</p>
                     </div>
                     <button
-                      title="移出曲库"
+                      title={tr("移出曲库")}
                       disabled={busy}
                       onClick={() => scan(false, p)}
                     >
@@ -325,15 +339,15 @@ function App() {
                     </button>
                   </motion.div>
                 ))}
-                {!!lib.warnings.length && <h3>扫描提示</h3>}
+                {!!lib.warnings.length && <h3>{tr("扫描提示")}</h3>}
                 {lib.warnings.map((v, i) => (
-                  <p key={i}>{v}</p>
+                  <p key={i}>{message(v)}</p>
                 ))}
               </div>
               <footer>
                 <button disabled={busy} onClick={() => scan()}>
                   <RotateCw className={busy ? "spin" : ""} />
-                  重新扫描
+                  {tr("重新扫描")}
                 </button>
                 <button
                   className="primary"
@@ -341,7 +355,7 @@ function App() {
                   onClick={() => scan(true)}
                 >
                   <FolderPlus />
-                  添加文件夹
+                  {tr("添加文件夹")}
                 </button>
               </footer>
             </Sheet>
@@ -349,29 +363,47 @@ function App() {
           {panel === "settings" && (
             <Sheet
               key={panel}
-              title="设置"
+              title={tr("设置")}
               origin="left"
               close={() => show("")}
             >
               <div className="scroll">
                 <div className="line preference">
-                  <b>外观</b>
+                  <b>{tr("外观")}</b>
                   <Picker
-                    label="外观"
-                    value={theme === "dark" ? "深色" : "浅色"}
-                    options={["浅色", "深色"]}
+                    label={tr("外观")}
+                    value={theme === "dark" ? tr("深色") : tr("浅色")}
+                    options={[tr("浅色"), tr("深色")]}
                     onChange={(v) => {
-                      const mode = v === "深色" ? "dark" : "light";
+                      const mode = v === tr("深色") ? "dark" : "light";
                       setTheme(mode);
                       document.documentElement.dataset.theme = mode;
                       localStorage.setItem("theme", mode);
                     }}
                   />
                 </div>
-                <h3>曲库缓存 · {mb(lib.bytes)}</h3>
+                <div className="line preference">
+                  <b>{tr("语言")}</b>
+                  <Picker
+                    label={tr("语言")}
+                    options={["简体中文", "English"]}
+                    value={locale === "en-US" ? "English" : "简体中文"}
+                    onChange={(label) => {
+                      const language = label === "English" ? "en-US" : "zh-CN";
+                      document.documentElement.lang = language;
+                      localStorage.setItem("locale", language);
+                      setLocale(language);
+                    }}
+                  />
+                </div>
+                <h3>
+                  {tr("曲库缓存")} · {mb(lib.bytes)}
+                </h3>
                 <p>{lib.cache}</p>
                 <p>
-                  扫描时自动移除失效记录，仅保留最多 64 MB 的索引和封面缩略图。
+                  {tr(
+                    "扫描时自动移除失效记录，仅保留最多 64 MB 的索引和封面缩略图。",
+                  )}
                 </p>
                 <button
                   className="pale"
@@ -379,15 +411,16 @@ function App() {
                   onClick={() => scan(false, null, true)}
                 >
                   <RotateCw className={busy ? "spin" : ""} />
-                  重建缓存
+                  {tr("重建缓存")}
                 </button>
-                <h3>写入与备份</h3>
+                <h3>{tr("写入与备份")}</h3>
                 <p>
-                  每次写入前，会在歌曲旁保留以 .discarium.bak
-                  结尾的原文件。备份不参与缓存清理。需要恢复时，复制备份并改回原音频扩展名。
+                  {tr(
+                    "每次写入前，会在歌曲旁保留以 .discarium.bak 结尾的原文件。备份不参与缓存清理。需要恢复时，复制备份并改回原音频扩展名。",
+                  )}
                 </p>
-                <h3>过渡动画</h3>
-                <p>自动遵循 Windows 的动画效果设置。</p>
+                <h3>{tr("过渡动画")}</h3>
+                <p>{tr("自动遵循 Windows 的动画效果设置。")}</p>
               </div>
             </Sheet>
           )}
@@ -434,7 +467,7 @@ function App() {
           {panel === "save" && draft && (
             <Sheet
               key={panel}
-              title="确认保存标签"
+              title={tr("确认保存标签")}
               origin="bottom"
               close={() => {
                 if (!writing) show("");
@@ -444,19 +477,23 @@ function App() {
                 <p>{draft.path}</p>
                 {Object.entries(patch).map(([k, v]) => (
                   <div className="change" key={k}>
-                    <small>{names[k]}</small>
-                    <b>{v || "清空"}</b>
+                    <small>{tr(names[k])}</small>
+                    <b>{v || tr("清空")}</b>
                   </div>
                 ))}
-                {artChanged && <p>{draft.cover ? "更新封面" : "移除封面"}</p>}
-                <p>原文件将备份在同一目录，文件名以 .discarium.bak 结尾。</p>
+                {artChanged && (
+                  <p>{draft.cover ? tr("更新封面") : tr("移除封面")}</p>
+                )}
+                <p>
+                  {tr("原文件将备份在同一目录，文件名以 .discarium.bak 结尾。")}
+                </p>
               </div>
               <footer>
                 <button disabled={writing} onClick={() => show("")}>
-                  取消
+                  {tr("取消")}
                 </button>
                 <button disabled={writing} className="primary" onClick={save}>
-                  {writing ? "正在保存…" : "确认写入"}
+                  {writing ? tr("正在保存…") : tr("确认写入")}
                 </button>
               </footer>
             </Sheet>
@@ -476,10 +513,10 @@ function App() {
             >
               <footer>
                 <button autoFocus onClick={() => respond(false)}>
-                  继续编辑
+                  {tr("继续编辑")}
                 </button>
                 <button className="primary" onClick={() => respond(true)}>
-                  放弃修改
+                  {tr("放弃修改")}
                 </button>
               </footer>
             </Sheet>

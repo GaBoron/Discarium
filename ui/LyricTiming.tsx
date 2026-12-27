@@ -1,3 +1,4 @@
+import { text as tr, message } from "./locale";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play, Undo2, Timer } from "lucide-react";
 import { api, title, type Track } from "./model";
@@ -35,7 +36,7 @@ export function LyricTiming({
         if (active) player.src = url;
       })
       .catch((e) => {
-        if (active) report(String(e));
+        if (active) report(message(e));
       });
     return () => {
       active = false;
@@ -75,10 +76,10 @@ export function LyricTiming({
     close();
   }
   function failed() {
-    report("无法播放此格式，可拖动进度条手动打点。");
+    report(tr("无法播放此格式，可拖动进度条手动打点。"));
   }
   return (
-    <Sheet title="制作歌词" close={done}>
+    <Sheet title={tr("制作歌词")} close={done}>
       <b>{title(track)}</b>
       <audio
         ref={audio}
@@ -95,7 +96,7 @@ export function LyricTiming({
       <div className="line transport">
         <button
           className="pale"
-          aria-label={playing ? "暂停" : "播放"}
+          aria-label={playing ? tr("暂停") : tr("播放")}
           disabled={!!error}
           onClick={() => {
             const player = audio.current!;
@@ -108,7 +109,7 @@ export function LyricTiming({
         <small>{clock(position)}</small>
         <input
           type="range"
-          aria-label="播放位置"
+          aria-label={tr("播放位置")}
           min={0}
           max={length}
           step={0.01}
@@ -125,10 +126,10 @@ export function LyricTiming({
       <div className="line">
         <small className="grow">
           {editing
-            ? "每行一句，修改自动保留在草稿中"
+            ? tr("每行一句，修改自动保留在草稿中")
             : cursor === rows.length
-              ? "已到末行，可选中任意行重新打点"
-              : "选中一行，按下打点后自动前进"}
+              ? tr("已到末行，可选中任意行重新打点")
+              : tr("选中一行，按下打点后自动前进")}
         </small>
         <button
           disabled={editing && !rows.length}
@@ -137,14 +138,14 @@ export function LyricTiming({
             select(0);
           }}
         >
-          {editing ? "开始打点" : "编辑文本"}
+          {editing ? tr("开始打点") : tr("编辑文本")}
         </button>
       </div>
       {editing ? (
         <textarea
           className="timing-text"
-          aria-label="歌词文本"
-          placeholder="输入或粘贴歌词，每行一句"
+          aria-label={tr("歌词文本")}
+          placeholder={tr("输入或粘贴歌词，每行一句")}
           value={text}
           onChange={(e) => {
             history.current = [];
@@ -168,11 +169,11 @@ export function LyricTiming({
         </div>
       )}
       <footer>
-        <button onClick={done}>完成</button>
+        <button onClick={done}>{tr("完成")}</button>
         <div className="grow" />
         <button disabled={editing || !undoCount} onClick={undo}>
           <Undo2 />
-          撤销打点
+          {tr("撤销打点")}
         </button>
         <button
           className="primary"
@@ -180,7 +181,7 @@ export function LyricTiming({
           onClick={stamp}
         >
           <Timer />
-          打点并下一行
+          {tr("打点并下一行")}
         </button>
       </footer>
     </Sheet>

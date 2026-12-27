@@ -1,3 +1,4 @@
+import { text as tr, message } from "./locale";
 import { LyricCode } from "./LyricCode";
 import { useState } from "react";
 import {
@@ -46,15 +47,15 @@ export function Editor({
         else change("lyrics", v);
       }
     } catch (e) {
-      report(String(e));
+      report(message(e));
     }
   }
   async function output(image: boolean) {
     try {
       if (await api.export(image, image ? draft.cover : draft.fields.lyrics))
-        report("已导出");
+        report(tr("已导出"));
     } catch (e) {
-      report(String(e));
+      report(message(e));
     }
   }
   const ext = file(draft.path).split(".").pop()?.toUpperCase();
@@ -67,7 +68,7 @@ export function Editor({
       <div className="column">
         <div className="hero">
           <button
-            title="管理封面"
+            title={tr("管理封面")}
             onClick={() => switchTo(2)}
             className="sleeve"
           >
@@ -85,8 +86,8 @@ export function Editor({
           <div className="grow">
             <h1 title={title(draft)}>{title(draft)}</h1>
             <p>
-              {draft.fields.artist || "未知歌手"} ·{" "}
-              {draft.fields.album || "未知专辑"}
+              {draft.fields.artist || tr("未知歌手")} ·{" "}
+              {draft.fields.album || tr("未知专辑")}
             </p>
             <div className="info">
               <strong>{ext}</strong>
@@ -102,7 +103,7 @@ export function Editor({
           </div>
         </div>
         <nav>
-          {["基本标签", "内嵌歌词", "封面"].map((v, i) => (
+          {[tr("基本标签"), tr("内嵌歌词"), tr("封面")].map((v, i) => (
             <button
               key={i}
               aria-pressed={tab === i}
@@ -134,23 +135,23 @@ export function Editor({
                   <div className="line">
                     <button onClick={() => lookup(true)}>
                       <Search />
-                      搜索歌词
+                      {tr("搜索歌词")}
                     </button>
                     <button onClick={studio}>
                       <PenLine />
-                      制作歌词
+                      {tr("制作歌词")}
                     </button>
-                    <button onClick={makeLyrics}>逐行打点</button>
+                    <button onClick={makeLyrics}>{tr("逐行打点")}</button>
                     <button onClick={() => pick(false)}>
                       <FileUp />
-                      导入文本
+                      {tr("导入文本")}
                     </button>
                     <button
                       disabled={!draft.fields.lyrics}
                       onClick={() => output(false)}
                     >
                       <Download />
-                      导出
+                      {tr("导出")}
                     </button>
                   </div>
                   <LyricCode
@@ -165,21 +166,21 @@ export function Editor({
                   <div>
                     <button onClick={() => pick(true)}>
                       <ImagePlus />
-                      {draft.cover ? "更换" : "添加"}封面
+                      {draft.cover ? tr("更换封面") : tr("添加封面")}
                     </button>
                     <button
                       disabled={!draft.cover}
                       onClick={() => output(true)}
                     >
                       <Download />
-                      导出原图
+                      {tr("导出原图")}
                     </button>
                     <button
                       disabled={!draft.cover}
                       onClick={() => update({ ...draft, cover: "" })}
                     >
                       <Trash2 />
-                      移除封面
+                      {tr("移除封面")}
                     </button>
                   </div>
                 </div>
@@ -191,7 +192,7 @@ export function Editor({
       <footer>
         <button className="pale" onClick={() => lookup()}>
           <Search />
-          在线匹配
+          {tr("在线匹配")}
         </button>
         <div className="grow" />
         <AnimatePresence>
@@ -203,13 +204,13 @@ export function Editor({
               onClick={undo}
             >
               <Undo2 />
-              还原
+              {tr("还原")}
             </motion.button>
           )}
         </AnimatePresence>
         <button className="primary" disabled={!dirty} onClick={save}>
           <Check />
-          保存标签
+          {tr("保存标签")}
         </button>
       </footer>
     </div>

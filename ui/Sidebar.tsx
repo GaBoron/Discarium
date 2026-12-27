@@ -1,3 +1,4 @@
+import { text as tr } from "./locale";
 import { useState, useMemo, useRef, useEffect } from "react";
 import {
   ListFilter,
@@ -43,7 +44,14 @@ export function Sidebar({
   const [reverse, setReverse] = useState(
     () => localStorage.getItem("reverse") === "true",
   );
-  const sortLabels = ["歌曲名", "歌手", "专辑", "文件名", "时长", "大小"];
+  const sortLabels = [
+    tr("歌曲名"),
+    tr("歌手"),
+    tr("专辑"),
+    tr("文件名"),
+    tr("时长"),
+    tr("大小"),
+  ];
   const locale = document.documentElement.lang;
   const results = useMemo(
     () => sortTracks(filter(tracks, q, kind), order, reverse, locale),
@@ -53,18 +61,23 @@ export function Sidebar({
     setLimit(75);
     list.current?.scrollTo(0, 0);
   }, [q, kind, order, reverse]);
-  const labels = ["全部歌曲", "缺少基础标签", "缺少封面", "缺少歌词"];
+  const labels = [
+    tr("全部歌曲"),
+    tr("缺少基础标签"),
+    tr("缺少封面"),
+    tr("缺少歌词"),
+  ];
   const selected = tracks.filter((t) => marks.includes(t.path));
   return (
     <aside className="column" inert={hidden}>
       <header data-tauri-drag-region>
-        <h2>我的音乐</h2>
+        <h2>{tr("我的音乐")}</h2>
         <div className="grow" data-tauri-drag-region />
-        <button title="重新扫描" disabled={busy} onClick={scan}>
+        <button title={tr("重新扫描")} disabled={busy} onClick={scan}>
           <RefreshCw className={busy ? "spin" : ""} />
         </button>
         <button
-          title="批量编辑"
+          title={tr("批量编辑")}
           aria-pressed={multi}
           onClick={() => {
             select(!multi);
@@ -78,7 +91,7 @@ export function Sidebar({
         <label>
           <Search />
           <input
-            placeholder="搜索歌曲、歌手或专辑"
+            placeholder={tr("搜索歌曲、歌手或专辑")}
             value={q}
             onChange={(e) => query(e.target.value)}
           />
@@ -89,7 +102,7 @@ export function Sidebar({
           )}
         </label>
         <button
-          title="筛选"
+          title={tr("筛选")}
           aria-pressed={kind !== 0}
           onClick={() => toggle(!menu)}
         >
@@ -134,7 +147,7 @@ export function Sidebar({
             >
               <Picker
                 compact
-                label="歌曲排序"
+                label={tr("歌曲排序")}
                 options={sortLabels}
                 value={sortLabels[orderKeys.indexOf(order)]}
                 onChange={(label) => {
@@ -144,7 +157,7 @@ export function Sidebar({
                 }}
               />
               <button
-                title={reverse ? "降序" : "升序"}
+                title={reverse ? tr("降序") : tr("升序")}
                 onClick={() => {
                   setReverse(!reverse);
                   localStorage.setItem("reverse", String(!reverse));
@@ -164,7 +177,7 @@ export function Sidebar({
               exit={{ x: 16, opacity: 0 }}
               onClick={() => mark(results.map((t) => t.path))}
             >
-              全选结果
+              {tr("全选结果")}
             </motion.button>
           )}
         </AnimatePresence>
@@ -220,7 +233,7 @@ export function Sidebar({
               <span className="grow">
                 <b>{title(t)}</b>
                 <small>
-                  {t.fields.artist || "未知歌手"}
+                  {t.fields.artist || tr("未知歌手")}
                   {t.fields.album && " · " + t.fields.album}
                 </small>
               </span>
@@ -231,10 +244,10 @@ export function Sidebar({
         {!results.length && (
           <p>
             {busy
-              ? "正在读取音乐文件…"
+              ? tr("正在读取音乐文件…")
               : !tracks.length
-                ? "还没有可编辑的歌曲"
-                : "没有符合条件的歌曲"}
+                ? tr("还没有可编辑的歌曲")
+                : tr("没有符合条件的歌曲")}
           </p>
         )}
       </motion.div>
@@ -253,14 +266,16 @@ export function Sidebar({
                   mark([]);
                 }}
               >
-                取消
+                {tr("取消")}
               </button>
               <button
                 className="primary"
                 disabled={!selected.length}
                 onClick={() => batch(selected)}
               >
-                编辑 {selected.length} 首
+                {tr("编辑 ")}
+                {selected.length}
+                {tr(" 首")}
               </button>
             </footer>
           </motion.div>

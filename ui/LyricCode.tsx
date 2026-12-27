@@ -64,6 +64,7 @@ export function LyricCode({
   const latest = useRef(change);
   latest.current = change;
   const isXml = markup(value);
+  const languageCode = document.documentElement.lang;
   const language = useRef(new Compartment());
   useLayoutEffect(() => {
     const editor = new EditorView({
@@ -98,7 +99,7 @@ export function LyricCode({
       editor.destroy();
       view.current = null;
     };
-  }, []);
+  }, [languageCode]);
   useLayoutEffect(() => {
     const editor = view.current!;
     editor.dispatch({
