@@ -914,6 +914,10 @@ body:has(> .cover-flight) .sleeve {
   transition: transform 0.2s var(--ease);
 }
 
+.credit {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .lookup-error {
   max-height: 88px;
   overflow: auto;

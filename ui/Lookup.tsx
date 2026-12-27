@@ -1,7 +1,7 @@
 import { text as tr, message } from "./locale";
 import { LyricCode } from "./LyricCode";
 import { Picker } from "./Picker";
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { Search, ChevronLeft, Check, ArrowDownToLine } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -13,7 +13,19 @@ import {
   type Candidate,
 } from "./model";
 import { Cover, Sheet } from "./parts";
-const lyricSources = ["网易云音乐", "酷我音乐", "LRCLIB"];
+const lyricSources = [
+  "AMLL",
+  "QQ音乐",
+  "酷狗音乐",
+  "网易云音乐",
+  "LRCLIB",
+  "LunaBeat",
+  "Unison",
+  "汽水音乐",
+  "酷我音乐",
+  "Apple Music / lrc.red",
+  "PetitLyrics",
+];
 const metadataSources = [
   ...lyricSources,
   "MusicBrainz",
@@ -33,45 +45,68 @@ export function Lookup({
   apply: (t: Track) => void;
   close: () => void;
 }) {
-  const [query, setQuery] = useState(
-    [title(draft), draft.fields.artist].filter(Boolean).join(" "),
-  );
+  const initialQuery = [title(draft), draft.fields.artist]
+    .filter(Boolean)
+    .join(" ");
+  const [query, setQuery] = useState(initialQuery);
   const sources = lyrics ? lyricSources : metadataSources;
-  const [source, setSource] = useState(sources[0]);
+  const [source, setSource] = useState("全部来源");
   const [results, setResults] = useState<Match[]>();
   const [candidate, setCandidate] = useState<Candidate>();
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function search() {
-    if (!query.trim() || busy) return;
-    setBusy(true);
+  const generation = useRef(0);
+  const [pending, setPending] = useState(0);
+  const [failures, setFailures] = useState<string[]>([]);
+  function clearSearch() {
+    generation.current++;
+    setPending(0);
+    setFailures([]);
     setError("");
     setResults(undefined);
+  }
+  function search() {
+    if (!query.trim() || busy || pending) return;
+    clearSearch();
+    const request = generation.current;
     const targets = source === "全部来源" ? sources : [source];
-    const groups = await Promise.allSettled(
-      targets.map(async (provider) =>
-        (await api.search(query.trim(), provider)).map((c) => ({
-          ...c,
-          source: provider,
-        })),
-      ),
-    );
-    const matches: Match[] = [];
-    const failures: string[] = [];
-    groups.forEach((result, index) => {
-      if (result.status === "fulfilled") matches.push(...result.value);
-      else failures.push(tr(targets[index]) + " · " + message(result.reason));
-    });
-    if (targets.length > 1)
-      matches.sort(
-        (a, b) =>
-          Math.abs(a.seconds - draft.seconds) -
-          Math.abs(b.seconds - draft.seconds),
-      );
-    setResults(matches);
-    setError(failures.join(" / "));
-    setBusy(false);
+    setPending(targets.length);
+    const distance = (c: Match) =>
+      c.seconds && draft.seconds
+        ? Math.abs(c.seconds - draft.seconds)
+        : Infinity;
+    for (const provider of targets) {
+      const words =
+        provider === "PetitLyrics" && query === initialQuery
+          ? title(draft)
+          : query.trim();
+      api
+        .search(words, provider)
+        .then((rows) => {
+          if (request !== generation.current) return;
+          const incoming = rows.map((c) => ({ ...c, source: provider }));
+          if (incoming.length)
+            setResults((previous) => {
+              const all = [...(previous ?? []), ...incoming];
+              return targets.length === 1
+                ? all
+                : all.sort((a, b) => distance(a) - distance(b));
+            });
+        })
+        .catch((reason) => {
+          if (request === generation.current)
+            setFailures((previous) => [
+              ...previous,
+              tr(provider) + " · " + message(reason),
+            ]);
+        })
+        .finally(() => {
+          if (request !== generation.current) return;
+          setPending((count) => count - 1);
+          setResults((previous) => previous ?? []);
+        });
+    }
   }
   async function preview(c: Match) {
     if (!c.id) return setError(tr("此版本缺少曲目编号"));
@@ -150,37 +185,40 @@ export function Lookup({
                 autoFocus
                 aria-label={tr("关键词")}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  clearSearch();
+                  setQuery(e.target.value);
+                }}
               />
               <Picker
                 label={tr("匹配平台")}
                 disabled={busy}
                 value={tr(source)}
                 onChange={(s) => {
-                  setResults(undefined);
+                  clearSearch();
                   setSource(
                     ["全部来源", ...sources].find((key) => tr(key) === s)!,
                   );
                 }}
                 options={["全部来源", ...sources].map(tr)}
               />
-              <button className="primary" disabled={busy}>
+              <button className="primary" disabled={busy || pending > 0}>
                 <Search />
-                {tr("搜索")}
+                {pending ? tr("正在搜索…") + pending : tr("搜索")}
               </button>
             </form>
             <AnimatePresence initial={false} mode="wait">
               <motion.div
                 className="scroll"
-                key={results ? "results" : busy ? "loading" : "help"}
+                key={results?.length ? "results" : pending ? "loading" : "help"}
                 initial={{ y: 8, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 exit={{ y: -8, opacity: 0 }}
                 transition={{ duration: 0.14 }}
               >
-                {!results ? (
+                {!results || (pending > 0 && !results.length) ? (
                   <p>
-                    {busy
+                    {pending
                       ? tr("正在搜索…")
                       : tr(
                           "输入歌名、歌手或专辑名。点击搜索后向所选平台发送关键词，全部来源会同时查询所有列出的平台。",
@@ -192,7 +230,11 @@ export function Lookup({
                   results.map((c, i) => (
                     <motion.button
                       className="row"
-                      key={i}
+                      key={
+                        c.id
+                          ? c.source + ":" + c.id
+                          : c.source + ":" + c.fields.title + i
+                      }
                       initial={{ opacity: 0, y: 10 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: Math.min(i, 8) * 0.024 }}
@@ -230,6 +272,9 @@ export function Lookup({
                 {candidate.fields.title} · {candidate.fields.artist}
               </b>
             </div>
+            {candidate.credit && (
+              <small className="credit">{candidate.credit}</small>
+            )}
             <LyricCode value={candidate.fields.lyrics} />
             <footer>
               <small>
@@ -337,14 +382,14 @@ export function Lookup({
         )}
       </AnimatePresence>
       <AnimatePresence>
-        {error && (
+        {(error || (!candidate && failures.length > 0)) && (
           <motion.p
             className="error lookup-error"
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
           >
-            {error}
+            {error || failures.join(" / ")}
           </motion.p>
         )}
       </AnimatePresence>

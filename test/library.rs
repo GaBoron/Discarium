@@ -136,7 +136,7 @@ fn catalog_formats() -> anyhow::Result<()> {
         r#"{'abslist':[{'MUSICRID':'MUSIC_99','SONGNAME':'Test','DURATION':'65'}]}"#,
         "酷我音乐",
     )?;
-    assert_eq!(k[0].id, Some(99));
+    assert_eq!(k[0].id.as_deref(), Some("99"));
     assert_eq!(k[0].seconds, 65);
     let rows = json!({"data":{"lrclist":[{"time":"59.999","lineLyric":"测试"},{"time":-2,"lineLyric":"无效"}]}});
     assert_eq!(catalogs::parse_lyrics(&rows, "酷我音乐")?, "[01:00.00]测试");
@@ -151,5 +151,66 @@ fn catalog_formats() -> anyhow::Result<()> {
     )?;
     assert_eq!(mb[0].fields["artist"], "B");
     assert_eq!(mb[0].seconds, 5);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires network access to public catalog metadata"]
+fn provider_search() {
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = [
+            "AMLL",
+            "QQ音乐",
+            "酷狗音乐",
+            "网易云音乐",
+            "LRCLIB",
+            "LunaBeat",
+            "Unison",
+            "汽水音乐",
+            "酷我音乐",
+            "Apple Music / lrc.red",
+            "PetitLyrics",
+        ]
+        .into_iter()
+        .map(|source| {
+            scope.spawn(move || {
+                let query = match source {
+                    "汽水音乐" | "酷狗音乐" | "QQ音乐" | "酷我音乐" | "网易云音乐" => {
+                        "晴天"
+                    }
+                    "PetitLyrics" => "アイドル",
+                    _ => "Love",
+                };
+                let results = online::search(query, source);
+                println!("{source}: {:?}", results.as_ref().map(Vec::len));
+                results.is_ok_and(|songs| !songs.is_empty() && songs.iter().all(|c| c.id.is_some()))
+            })
+        })
+        .collect();
+        let success = handles
+            .into_iter()
+            .map(|job| job.join().unwrap())
+            .filter(|v| *v)
+            .count();
+        assert_eq!(success, 11);
+    });
+}
+
+#[test]
+fn provider_formats() -> anyhow::Result<()> {
+    use catalogs::providers::{parse, petit_search, ttml};
+    use serde_json::json;
+    let qq = json!({"req_1":{"code":0,"data":{"body":{"song":{"list":[{"mid":"00Ab","title":"Demo","singer":[{"name":"A"},{"name":"B"}]}]}}}}});
+    let song = &parse(&qq, "QQ音乐")?[0];
+    assert_eq!(song.id.as_deref(), Some("00Ab"));
+    assert_eq!(song.fields["artist"], "A / B");
+    assert!(parse(&json!({"req_1":{"code":2001}}), "QQ音乐").is_err());
+    let raw = "<songs><song><title>A &amp; B</title><lyricsId>123</lyricsId><duration>42000</duration></song></songs>";
+    let song = &petit_search(raw)?[0];
+    assert_eq!(song.seconds, 42);
+    assert_eq!(song.fields["title"], "A & B");
+    assert!(ttml("<html>error</html>".into()).is_err());
+    assert!(catalogs::lyrics("../x", "AMLL").is_err());
+    assert!(catalogs::lyrics("../x", "Apple Music / lrc.red").is_err());
     Ok(())
 }

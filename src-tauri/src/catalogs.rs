@@ -1,3 +1,7 @@
+#[path = "indexes.rs"]
+mod indexes;
+#[path = "providers.rs"]
+pub mod providers;
 use crate::online::{Candidate, client, text};
 use crate::tags::Fields;
 use anyhow::{Context, Result, ensure};
@@ -12,7 +16,8 @@ fn candidate(
     seconds: u64,
 ) -> Candidate {
     Candidate {
-        id,
+        credit: None,
+        id: id.map(|n| n.to_string()),
         image: String::new(),
         seconds,
         fields: Fields::from([
@@ -32,6 +37,11 @@ fn get(request: reqwest::blocking::RequestBuilder) -> Result<String> {
     Ok(raw)
 }
 pub fn search(query: &str, source: &str) -> Result<Vec<Candidate>> {
+    match source {
+        "AMLL" | "LunaBeat" => return indexes::search(query, source),
+        "酷我音乐" | "MusicBrainz" | "LRCLIB" => {}
+        _ => return providers::search(query, source),
+    }
     let client = client()?;
     let request = match source {
         "酷我音乐" => client
@@ -155,7 +165,14 @@ pub fn parse_search(raw: &str, source: &str) -> Result<Vec<Candidate>> {
     Ok(list)
 }
 
-pub fn lyrics(id: u64, source: &str) -> Result<String> {
+pub fn lyrics(id: &str, source: &str) -> Result<String> {
+    match source {
+        "AMLL" | "LunaBeat" => return indexes::fetch(id, source),
+        "网易云音乐" => return crate::online::lyrics(id.parse()?),
+        "酷我音乐" | "LRCLIB" => {}
+        _ => return providers::fetch(id, source),
+    }
+    let id: u64 = id.parse()?;
     let client = client()?;
     let request = match source {
         "酷我音乐" => client

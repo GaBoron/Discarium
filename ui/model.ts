@@ -35,7 +35,8 @@ export type Library = {
   bytes: number;
 };
 export type Candidate = {
-  id: number | null;
+  id: string | null;
+  credit?: string;
   fields: Fields;
   image: string;
   seconds: number;
@@ -57,7 +58,7 @@ export const api = {
     await invoke<void>("allow_preview", { path });
     return convertFileSrc(path);
   },
-  lyrics: (id: number, source: string) =>
+  lyrics: (id: string, source: string) =>
     invoke<string>("fetch_lyrics", { id, source }),
   cover: (url: string) => invoke<string>("fetch_cover", { url }),
   pick: (image: boolean) => invoke<string | null>("import_file", { image }),

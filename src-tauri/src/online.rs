@@ -5,9 +5,11 @@ use serde::Serialize;
 use serde_json::Value;
 use std::{io::Read, time::Duration};
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct Candidate {
-    pub id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit: Option<String>,
+    pub id: Option<String>,
     pub fields: Fields,
     pub image: String,
     pub seconds: u64,
@@ -63,7 +65,8 @@ pub fn search(query: &str, source: &str) -> Result<Vec<Candidate>> {
                 .collect::<Vec<_>>()
                 .join(" / ");
             list.push(Candidate {
-                id: v["id"].as_u64(),
+                credit: None,
+                id: v["id"].as_u64().map(|n| n.to_string()),
                 fields: Fields::from([
                     ("title".into(), text(&v["name"])),
                     ("artist".into(), artists),
@@ -115,6 +118,7 @@ pub fn search(query: &str, source: &str) -> Result<Vec<Candidate>> {
                 text(&v["releaseDate"]).chars().take(10).collect(),
             );
             list.push(Candidate {
+                credit: None,
                 id: None,
                 fields,
                 image: text(&v["artworkUrl100"]).replace("100x100bb", "1000x1000bb"),
