@@ -18,6 +18,7 @@ image = { version="0.25", default-features=false, features= ["jpeg", "png", "web
 rfd = "0.15"
 reqwest = { version="0.12", features= ["json", "blocking"] }
 anyhow = "1"
+regex = "1"
 roxmltree = "0.21"
 sha2 = "0.11"
 tempfile = "3"
@@ -25,3 +26,7 @@ tempfile = "3"
 [[test]]
 name="library"
 path="../test/library.rs"
+
+[[test]]
+name="lyrics"
+path="../test/lyrics.rs"

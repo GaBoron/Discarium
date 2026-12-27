@@ -170,6 +170,24 @@ const english: Record<string, string> = {
   这首歌是纯音乐: "Instrumental track",
   "暂无可用歌词，请选择其他版本": "No lyrics available. Try another version.",
   不支持的封面来源: "Unsupported artwork source",
+  格式转换: "Convert lyrics",
+  目标格式: "Target format",
+  "纯文本将移除全部时间标记。": "Plain text removes all timing.",
+  "只保留逐行时间，翻译和音译另起一行。":
+    "Only line timing is kept. Translations and romanization appear on separate lines.",
+  "保留逐字时间、翻译、音译和声部。":
+    "Keeps word timing, translations, romanization and voices.",
+  "只输出主文本和时间，声部、翻译和音译会丢失。":
+    "Only text and timing are kept. Voice labels, translations and romanization will be lost.",
+  "转换会移除原格式的附加元数据。": "Conversion removes extra metadata.",
+  "缺少结束时间时，取下一行起点或延长三秒。":
+    "Missing end times use the next cue or a three-second duration.",
+  存在未打点的行: "Time all lines before converting.",
+  请检查起止时间: "Check start and end times.",
+  时间超出范围: "Timestamp out of range.",
+  无效逐字歌词: "Invalid word timing.",
+  "无效 TTML": "Invalid TTML",
+  "无效 SRT": "Invalid SRT",
   未知平台: "Unknown source",
   搜索服务没有返回曲目: "No tracks returned",
   "文件已在其他地方修改，请重新扫描":

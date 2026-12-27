@@ -22,6 +22,7 @@ import { api, diff, mb, file, names, type Library, type Track } from "./model";
 import { spring, Sheet } from "./parts";
 import { Picker } from "./Picker";
 import { Sidebar } from "./Sidebar";
+import { ConvertLyrics } from "./ConvertLyrics";
 import { Editor } from "./Editor";
 import { Lookup } from "./Lookup";
 import { TimingWindow, openTiming, focusTiming } from "./TimingWindow";
@@ -311,6 +312,10 @@ function App() {
                   }}
                   undo={() => update(track)}
                   studio={launchStudio}
+                  convert={() => {
+                    ++serial.current;
+                    show("convert");
+                  }}
                   makeLyrics={() => launchTiming(true)}
                   lookup={(lyrics) => {
                     ++serial.current;
@@ -471,6 +476,17 @@ function App() {
               draft={draft}
               apply={update}
               close={() => show("")}
+            />
+          )}
+          {panel === "convert" && draft && (
+            <ConvertLyrics
+              key="convert"
+              value={draft.fields.lyrics}
+              close={() => show("")}
+              apply={(lyrics) => {
+                update({ ...draft, fields: { ...draft.fields, lyrics } });
+                show("");
+              }}
             />
           )}
           {panel === "studio" && (

@@ -21,6 +21,7 @@ export function Editor({
   save,
   undo,
   lookup,
+  convert,
   makeLyrics,
   studio,
   report,
@@ -30,6 +31,7 @@ export function Editor({
   dirty: boolean;
   save: () => void;
   undo: () => void;
+  convert: () => void;
   makeLyrics: () => void;
   studio: () => void;
   lookup: (lyrics?: boolean) => void;
@@ -142,6 +144,9 @@ export function Editor({
                       {tr("制作歌词")}
                     </button>
                     <button onClick={makeLyrics}>{tr("逐行打点")}</button>
+                    <button disabled={!draft.fields.lyrics} onClick={convert}>
+                      {tr("格式转换")}
+                    </button>
                     <button onClick={() => pick(false)}>
                       <FileUp />
                       {tr("导入文本")}

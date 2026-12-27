@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod catalogs;
 mod library;
+mod lyrics;
 mod online;
 mod tags;
 use anyhow::{Result, ensure};
@@ -109,13 +110,21 @@ async fn fetch_cover(url: String) -> Result<String, String> {
     work(move || online::cover(&url)).await
 }
 #[tauri::command]
+async fn parse_lyrics(value: String) -> Result<lyrics::Document, String> {
+    work(move || lyrics::parse(&value)).await
+}
+#[tauri::command]
+async fn render_lyrics(lines: Vec<lyrics::Line>, target: String) -> Result<String, String> {
+    work(move || lyrics::render(&lines, &target)).await
+}
+#[tauri::command]
 async fn import_file(image: bool) -> Result<Option<String>, String> {
     work(move || {
         let dialog = rfd::FileDialog::new();
         let file = if image {
             dialog.add_filter("封面", &["jpg", "jpeg", "png", "webp"])
         } else {
-            dialog.add_filter("歌词", &["lrc", "txt", "ttml", "srt"])
+            dialog.add_filter("歌词", &["lrc", "txt", "ttml", "srt", "spl", "yrc", "qrc"])
         };
         let Some(p) = file.pick_file() else {
             return Ok(None);
@@ -145,12 +154,8 @@ async fn export_file(value: String, image: bool) -> Result<bool, String> {
             };
             (format!("cover.{ext}"), STANDARD.decode(data)?)
         } else {
-            let name = if value.trim_start().starts_with('<') && value.contains("<tt") {
-                "lyrics.ttml"
-            } else {
-                "lyrics.lrc"
-            };
-            (name.into(), value.into_bytes())
+            let ext = lyrics::extension(lyrics::detect(&value));
+            (format!("lyrics.{ext}"), value.into_bytes())
         };
         let Some(p) = rfd::FileDialog::new().set_file_name(name).save_file() else {
             return Ok(false);
@@ -162,7 +167,17 @@ async fn export_file(value: String, image: bool) -> Result<bool, String> {
                     .to_string_lossy()
                     .to_lowercase()
                     .as_str(),
-                "jpg" | "jpeg" | "webp" | "png" | "txt" | "lrc" | "ttml" | "srt"
+                "jpg"
+                    | "jpeg"
+                    | "webp"
+                    | "png"
+                    | "txt"
+                    | "lrc"
+                    | "ttml"
+                    | "srt"
+                    | "spl"
+                    | "yrc"
+                    | "qrc"
             ),
             "请使用图片或歌词文件扩展名"
         );
@@ -184,6 +199,8 @@ fn main() {
             search,
             fetch_cover,
             fetch_lyrics,
+            parse_lyrics,
+            render_lyrics,
             import_file,
             export_file
         ])
