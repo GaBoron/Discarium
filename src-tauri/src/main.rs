@@ -1,0 +1,162 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod library;
+mod online;
+mod tags;
+use anyhow::{Result, ensure};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use library::{Library, Snapshot};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tags::{Fields, Track};
+
+type Shared = Arc<Mutex<Library>>;
+async fn work<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+#[tauri::command]
+async fn scan(
+    window: tauri::Window,
+    state: tauri::State<'_, Shared>,
+    add: bool,
+    remove: Option<PathBuf>,
+    rebuild: bool,
+) -> Result<Snapshot, String> {
+    let shared = state.inner().clone();
+    work(move || {
+        let folder = if add {
+            rfd::FileDialog::new().pick_folder()
+        } else {
+            None
+        };
+        let mut library = shared
+            .lock()
+            .map_err(|_| anyhow::anyhow!("曲库忙，请重启"))?;
+        if folder.is_some() || remove.is_some() {
+            library.change(folder, remove)?
+        }
+        library.scan(rebuild, |done, total| {
+            use tauri::Emitter;
+            let _ = window.emit("scan-progress", (done, total));
+        })
+    })
+    .await
+}
+#[tauri::command]
+async fn open_track(state: tauri::State<'_, Shared>, path: PathBuf) -> Result<Track, String> {
+    let shared = state.inner().clone();
+    work(move || {
+        shared
+            .lock()
+            .map_err(|_| anyhow::anyhow!("曲库忙"))?
+            .check(&path)?;
+        tags::read(&path, false)
+    })
+    .await
+}
+#[tauri::command]
+async fn save(
+    state: tauri::State<'_, Shared>,
+    path: PathBuf,
+    stamp: String,
+    patch: Fields,
+    cover: Option<String>,
+) -> Result<Track, String> {
+    let shared = state.inner().clone();
+    work(move || {
+        let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+        library.check(&path)?;
+        tags::write(&path, &stamp, &patch, cover.as_deref())
+    })
+    .await
+}
+#[tauri::command]
+async fn search(query: String, source: String) -> Result<Vec<online::Candidate>, String> {
+    work(move || online::search(&query, &source)).await
+}
+#[tauri::command]
+async fn fetch_cover(url: String) -> Result<String, String> {
+    work(move || online::cover(&url)).await
+}
+#[tauri::command]
+async fn import_file(image: bool) -> Result<Option<String>, String> {
+    work(move || {
+        let dialog = rfd::FileDialog::new();
+        let file = if image {
+            dialog.add_filter("封面", &["jpg", "jpeg", "png", "webp"])
+        } else {
+            dialog.add_filter("歌词", &["lrc", "txt", "ttml", "srt"])
+        };
+        let Some(p) = file.pick_file() else {
+            return Ok(None);
+        };
+        ensure!(p.metadata()?.len() <= 16 * 1024 * 1024, "文件超过 16 MB");
+        Ok(Some(if image {
+            tags::artwork(&fs::read(p)?)?
+        } else {
+            fs::read_to_string(p)?.trim_start_matches('\u{feff}').into()
+        }))
+    })
+    .await
+}
+#[tauri::command]
+async fn export_file(value: String, image: bool) -> Result<bool, String> {
+    work(move || {
+        let (name, bytes) = if image {
+            let (prefix, data) = value
+                .split_once(',')
+                .ok_or_else(|| anyhow::anyhow!("无封面"))?;
+            let ext = if prefix.contains("png") {
+                "png"
+            } else if prefix.contains("webp") {
+                "webp"
+            } else {
+                "jpg"
+            };
+            (format!("cover.{ext}"), STANDARD.decode(data)?)
+        } else {
+            ("lyrics.lrc".into(), value.into_bytes())
+        };
+        let Some(p) = rfd::FileDialog::new().set_file_name(name).save_file() else {
+            return Ok(false);
+        };
+        ensure!(
+            matches!(
+                p.extension()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_lowercase()
+                    .as_str(),
+                "jpg" | "jpeg" | "webp" | "png" | "txt" | "lrc" | "ttml" | "srt"
+            ),
+            "请使用图片或歌词文件扩展名"
+        );
+        fs::write(p, bytes)?;
+        Ok(true)
+    })
+    .await
+}
+fn main() {
+    tauri::Builder::default()
+        .manage(Arc::new(Mutex::new(
+            Library::new().expect("曲库初始化失败"),
+        )))
+        .invoke_handler(tauri::generate_handler![
+            scan,
+            open_track,
+            save,
+            search,
+            fetch_cover,
+            import_file,
+            export_file
+        ])
+        .run(tauri::generate_context!())
+        .expect("无法打开 Discarium");
+}

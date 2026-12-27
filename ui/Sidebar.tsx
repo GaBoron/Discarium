@@ -1,0 +1,218 @@
+import { useState, useMemo, useRef, useEffect } from "react";
+import {
+  ListFilter,
+  Search,
+  ListChecks,
+  RefreshCw,
+  X,
+  Check,
+  FolderPlus,
+} from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import { Cover } from "./parts";
+import { title, duration, filter, type Track } from "./model";
+export function Sidebar({
+  tracks,
+  current,
+  open,
+  scan,
+  busy,
+  batch,
+  add,
+}: {
+  tracks: Track[];
+  current?: Track;
+  open: (t: Track, row: HTMLElement) => void;
+  scan: () => void;
+  busy: boolean;
+  batch: (tracks: Track[]) => void;
+  add: () => void;
+}) {
+  const [q, query] = useState("");
+  const [kind, setKind] = useState(0);
+  const [menu, toggle] = useState(false);
+  const [multi, select] = useState(false);
+  const [marks, mark] = useState<string[]>([]);
+  const [limit, setLimit] = useState(75);
+  const list = useRef<HTMLDivElement>(null);
+  const results = useMemo(() => filter(tracks, q, kind), [tracks, q, kind]);
+  useEffect(() => {
+    setLimit(75);
+    list.current?.scrollTo(0, 0);
+  }, [q, kind]);
+  const labels = ["全部歌曲", "缺少基础标签", "缺少封面", "缺少歌词"];
+  const selected = tracks.filter((t) => marks.includes(t.path));
+  return (
+    <aside className="column">
+      <header data-tauri-drag-region>
+        <h2>我的音乐</h2>
+        <div className="grow" data-tauri-drag-region />
+        <button title="重新扫描" disabled={busy} onClick={scan}>
+          <RefreshCw className={busy ? "spin" : ""} />
+        </button>
+        <button
+          title="批量编辑"
+          aria-pressed={multi}
+          onClick={() => {
+            select(!multi);
+            mark([]);
+          }}
+        >
+          <ListChecks />
+        </button>
+      </header>
+      <div className="line search">
+        <label>
+          <Search />
+          <input
+            placeholder="搜索歌曲、歌手或专辑"
+            value={q}
+            onChange={(e) => query(e.target.value)}
+          />
+          {q && (
+            <button onClick={() => query("")}>
+              <X />
+            </button>
+          )}
+        </label>
+        <button
+          title="筛选"
+          aria-pressed={kind !== 0}
+          onClick={() => toggle(!menu)}
+        >
+          <ListFilter />
+        </button>
+        <AnimatePresence>
+          {menu && (
+            <motion.div
+              className="menu"
+              initial={{ scale: 0.84, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.84, opacity: 0 }}
+              onMouseLeave={() => toggle(false)}
+            >
+              {labels.map((v, i) => (
+                <button
+                  key={v}
+                  onClick={() => {
+                    setKind(i);
+                    toggle(false);
+                  }}
+                >
+                  {v}
+                  {i === kind && <Check />}
+                </button>
+              ))}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+      <div className="counter">
+        {labels[kind]}
+        <small>{results.length}</small>
+        {multi && (
+          <button onClick={() => mark(results.map((t) => t.path))}>
+            全选结果
+          </button>
+        )}
+      </div>
+      <motion.div
+        className="scroll tracks"
+        layoutScroll
+        ref={list}
+        onScroll={(e) => {
+          const n = e.currentTarget;
+          if (
+            n.scrollHeight - n.scrollTop - n.clientHeight < 310 &&
+            limit < results.length
+          )
+            setLimit(limit + 75);
+        }}
+      >
+        <AnimatePresence mode="popLayout">
+          {results.slice(0, limit).map((t, i) => (
+            <motion.button
+              layout="position"
+              key={t.path}
+              initial={{ opacity: 0, x: -14 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -18 }}
+              transition={{
+                opacity: { duration: 0.17, delay: Math.min(i, 9) * 0.016 },
+              }}
+              className="row"
+              aria-pressed={
+                multi ? marks.includes(t.path) : current?.path === t.path
+              }
+              onClick={(event) => {
+                if (!multi) return open(t, event.currentTarget);
+                mark(
+                  marks.includes(t.path)
+                    ? marks.filter((p) => p !== t.path)
+                    : [...marks, t.path],
+                );
+              }}
+            >
+              {!multi && t.path === current?.path && (
+                <motion.i className="highlight" layoutId="highlight" />
+              )}
+              {multi && (
+                <span
+                  className={
+                    "check " + (marks.includes(t.path) ? "checked" : "")
+                  }
+                >
+                  <Check />
+                </span>
+              )}
+              <Cover path={t.path} src={t.cover} />
+              <span className="grow">
+                <b>{title(t)}</b>
+                <small>
+                  {t.fields.artist || "未知歌手"}
+                  {t.fields.album && " · " + t.fields.album}
+                </small>
+              </span>
+              <small>{duration(t.seconds)}</small>
+            </motion.button>
+          ))}
+        </AnimatePresence>
+        {!results.length && (
+          <p>
+            {busy
+              ? "正在读取音乐文件…"
+              : !tracks.length
+                ? "还没有可编辑的歌曲"
+                : "没有符合条件的歌曲"}
+          </p>
+        )}
+      </motion.div>
+      <footer>
+        {multi ? (
+          <>
+            <button
+              onClick={() => {
+                select(false);
+                mark([]);
+              }}
+            >
+              取消
+            </button>
+            <button
+              className="primary"
+              disabled={!selected.length}
+              onClick={() => batch(selected)}
+            >
+              编辑 {selected.length} 首
+            </button>
+          </>
+        ) : (
+          <button onClick={add} disabled={busy}>
+            <FolderPlus />
+            添加文件夹
+          </button>
+        )}
+      </footer>
+    </aside>
+  );
+}

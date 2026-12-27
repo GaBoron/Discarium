@@ -1,2 +1,30 @@
 # Discarium
-现代化的本地音乐曲库管理工具，集音频标签编辑、歌词搜索与处理、封面管理和批量整理于一体。
+
+Windows 本地音乐标签编辑器。启动时读取系统的音乐文件夹，包括重定向到 OneDrive 的目录。仅联机文件需先下载到本机。通过左侧文件夹按钮添加或移除扫描目录，移除目录不会删除歌曲。
+
+- 在曲库搜索框输入多个词，按文件名、歌曲名、歌手、专辑等信息组合查找。筛选菜单可查找缺少基础标签、封面或歌词的歌曲。
+- 支持编辑 13 个基础字段、内嵌歌词文本及封面。歌词导入导出保留文本和时间标签，不转换时间格式。
+- 在线匹配支持网易云音乐和 Apple Music 香港区、美国区。主动搜索会把关键词发送给所选平台并加载候选封面。可逐项选择或只补缺失，导入后仍需保存。
+- 批量编辑适用于多首歌曲共用的基础字段。空白字段保留原值，写入前可预览受影响的文件，写入后逐首报告失败情况。
+
+## 文件与恢复
+
+建议使用当前用户默认安装目录。程序在可执行文件旁的 `cache` 目录维护不超过 64 MiB 的索引和缩略图，每次扫描重建有效记录。目录设置保存在 `%LOCALAPPDATA%\Discarium\folders.json`。设置页可强制重建缓存。
+
+写入前会编辑同目录临时副本并回读检查修改项，文件已发生变化或格式不支持时会中止。成功替换前保留形如 `歌曲.flac.大小-修改时间.discarium.bak` 的原件。可复制对应备份并将副本重命名为 `歌曲.flac` 恢复。备份可能占用较多空间，云盘也可能同步这些文件。备份由用户管理，不随索引清理。
+
+## 开发
+
+使用 Windows x64、Rust MSVC 工具链、Visual Studio C++ 构建工具、WebView2 和 Node.js 24。运行 `npm ci` 后，通过 `npm run dev` 调试，或用 `npm run package` 生成安装程序，输出至 `src-tauri/target/release/bundle/nsis/`。
+
+Rust 的 `library` 模块管理目录和索引，`tags` 负责音频读写与备份，`online` 负责平台查询。前端在 `ui/model.ts` 定义调用接口和筛选规则，列表、编辑器、在线匹配、批量编辑分别维护。通用控件与动画在 `parts.tsx` 和 `coverMotion.ts`，样式在 `style.css`。
+
+## 验证
+
+用 `node --test test/model.mjs` 检查筛选和草稿差异。音频测试依赖 PATH 中的 FFmpeg，使用尚不存在的临时目录，保留生成的静音样例供检查。网络测试会请求各平台的公开元数据。
+
+```powershell
+$env:DISCARIUM_TEST_DIR = Join-Path $env:TEMP "discarium-$([guid]::NewGuid())"
+cargo test --manifest-path src-tauri/Cargo.toml --release --test library roundtrip -- --ignored
+cargo test --manifest-path src-tauri/Cargo.toml --release --test library metadata_search -- --ignored
+```

@@ -1,0 +1,53 @@
+{
+  "productName": "Discarium",
+  "identifier": "com.gaboron.discarium",
+  "build": {
+    "frontendDist": "../dist",
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npx vite --port 1420 --strictPort",
+    "devUrl": "http://localhost:1420"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Discarium",
+        "width": 1190,
+        "height": 770,
+        "minWidth": 880,
+        "minHeight": 580,
+        "center": true,
+        "decorations": false,
+        "shadow": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: https://*.mzstatic.com https://*.music.126.net; style-src 'self' 'unsafe-inline'",
+      "capabilities": [
+        {
+          "identifier": "desktop",
+          "windows": ["main"],
+          "permissions": [
+            "core:default",
+            "core:window:allow-start-dragging",
+            "core:window:allow-toggle-maximize",
+            "core:window:allow-minimize",
+            "core:window:allow-close",
+            "core:window:allow-destroy"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": true
+      }
+    }
+  }
+}

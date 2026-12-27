@@ -1,0 +1,79 @@
+import { invoke } from "@tauri-apps/api/core";
+export const names: Record<string, string> = {
+  title: "歌曲名",
+  artist: "歌手",
+  album: "专辑",
+  albumArtist: "专辑歌手",
+  date: "发行日期",
+  genre: "流派",
+  track: "音轨号",
+  disc: "碟片号",
+  composer: "作曲",
+  lyricist: "作词",
+  language: "语言",
+  copyright: "版权",
+  comment: "备注",
+  lyrics: "内嵌歌词",
+};
+export type Fields = Record<string, string>;
+export type Track = {
+  path: string;
+  stamp: string;
+  fields: Fields;
+  cover: string;
+  seconds: number;
+  bitrate: number;
+  hz: number;
+  size: number;
+  embedded: boolean;
+};
+export type Library = {
+  roots: string[];
+  tracks: Track[];
+  warnings: string[];
+  cache: string;
+  bytes: number;
+};
+export type Candidate = { fields: Fields; image: string; seconds: number };
+export const api = {
+  scan: (add = false, remove: string | null = null, rebuild = false) =>
+    invoke<Library>("scan", { add, remove, rebuild }),
+  read: (path: string) => invoke<Track>("open_track", { path }),
+  save: (t: Track, patch: Fields, cover?: string) =>
+    invoke<Track>("save", {
+      path: t.path,
+      stamp: t.stamp,
+      patch,
+      cover: cover ?? null,
+    }),
+  search: (query: string, source: string) =>
+    invoke<Candidate[]>("search", { query, source }),
+  cover: (url: string) => invoke<string>("fetch_cover", { url }),
+  pick: (image: boolean) => invoke<string | null>("import_file", { image }),
+  export: (image: boolean, value: string) =>
+    invoke<boolean>("export_file", { image, value }),
+};
+export const file = (path: string) => path.split(/[\\/]/).pop()!;
+export const title = (t: Track) =>
+  t.fields.title || file(t.path).replace(/\.[^.]+$/, "");
+export const duration = (seconds: number) =>
+  Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+export const mb = (size: number) => (size / 1048576).toFixed(2) + " MB";
+export function diff(t: Track, draft: Track) {
+  return Object.fromEntries(
+    Object.entries(draft.fields).filter(([k, v]) => (t.fields[k] || "") !== v),
+  );
+}
+export function filter(tracks: Track[], query: string, kind: number) {
+  const words = query.toLowerCase().trim().split(/\s+/);
+  return tracks.filter((t) => {
+    if (kind === 1 && t.fields.title && t.fields.artist && t.fields.album)
+      return false;
+    if (kind === 2 && t.cover) return false;
+    if (kind === 3 && t.embedded) return false;
+    const text = [file(t.path), ...Object.values(t.fields)]
+      .join(" ")
+      .toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}

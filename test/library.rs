@@ -1,0 +1,95 @@
+#[path = "../src-tauri/src/library.rs"]
+mod library;
+#[path = "../src-tauri/src/online.rs"]
+mod online;
+#[path = "../src-tauri/src/tags.rs"]
+mod tags;
+use std::{collections::HashSet, fs, process::Command};
+#[test]
+#[ignore = "requires FFmpeg and DISCARIUM_TEST_DIR"]
+fn roundtrip() -> anyhow::Result<()> {
+    let defaults = library::Library::new()?;
+    assert!(defaults.cache.ends_with("cache/discarium-index-v1.json"));
+    let root = std::path::PathBuf::from(
+        std::env::var("DISCARIUM_TEST_DIR")
+            .expect("set DISCARIUM_TEST_DIR to a fresh temporary path"),
+    );
+    fs::create_dir(&root)?;
+    let songs = root.join("音乐");
+    fs::create_dir(&songs)?;
+    let mut lib = library::Library {
+        config: root.join("settings.json"),
+        cache: root.join("index.json"),
+        allowed: HashSet::new(),
+    };
+    fs::write(&lib.config, "[]")?;
+    lib.change(Some(songs.clone()), None)?;
+    for ext in ["mp3", "flac", "m4a", "ogg", "opus", "wav"] {
+        let p = songs.join(format!("静音.{ext}"));
+        assert!(
+            Command::new("ffmpeg")
+                .args([
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "anullsrc",
+                    "-t",
+                    "1",
+                    "-metadata",
+                    "title=旧标题"
+                ])
+                .arg(&p)
+                .status()?
+                .success()
+        );
+        let original = fs::read(&p)?;
+        let track = tags::read(&p, false)?;
+        let patch = tags::Fields::from([
+            ("title".into(), "测试曲目".into()),
+            ("artist".into(), "甲".into()),
+            ("lyrics".into(), "[00:00]测试".into()),
+            ("track".into(), "2".into()),
+        ]);
+        let mut png = std::io::Cursor::new(vec![]);
+        image::RgbImage::new(16, 16).write_to(&mut png, image::ImageFormat::Png)?;
+        let cover = tags::artwork(png.get_ref())?;
+        println!("{ext}");
+        let updated = tags::write(&p, &track.stamp, &patch, Some(&cover))?;
+        assert_eq!(updated.fields["title"], "测试曲目");
+        assert_eq!(
+            fs::read(format!("{}.{}.discarium.bak", p.display(), track.stamp))?,
+            original
+        );
+        assert!(tags::write(&p, &track.stamp, &patch, None).is_err());
+        let cleared = tags::write(
+            &p,
+            &updated.stamp,
+            &tags::Fields::from([("lyrics".into(), String::new())]),
+            Some(""),
+        )?;
+        assert!(!cleared.embedded && cleared.cover.is_empty());
+        assert_eq!(cleared.fields["artist"], "甲");
+    }
+    lib.change(Some(root.clone()), None)?;
+    assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 6);
+    assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 6);
+    lib.check(&songs.join("静音.mp3"))?;
+    lib.change(None, Some(root.clone()))?;
+    lib.change(None, Some(songs.clone()))?;
+    assert_eq!(lib.scan(false, |_, _| {})?.tracks.len(), 0);
+    assert_eq!(fs::read_to_string(&lib.cache)?, "[]");
+    assert!(songs.join("静音.mp3").exists());
+    Ok(())
+}
+#[test]
+#[ignore = "network"]
+fn metadata_search() {
+    assert!(online::cover("https://example.org/not-an-image").is_err());
+    for source in ["网易云音乐", "Apple Music · 香港", "Apple Music · 美国"] {
+        let results = online::search("Mozart", source);
+        println!("{source} {:?}", results.as_ref().map(Vec::len));
+        assert!(!results.unwrap().is_empty());
+    }
+}

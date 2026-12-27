@@ -1,0 +1,98 @@
+import { useState } from "react";
+import { api, names, title, type Track, type Fields } from "./model";
+import { Sheet, FieldsForm } from "./parts";
+export function Batch({
+  items,
+  close,
+  refresh,
+}: {
+  items: Track[];
+  close: () => void;
+  refresh: () => void;
+}) {
+  const [values, set] = useState<Fields>({});
+  const [count, progress] = useState(0);
+  const [busy, start] = useState(false);
+  const [errors, finish] = useState<string[]>();
+  const changes = Object.fromEntries(
+    Object.entries(values).filter(([, v]) => v.trim()),
+  );
+  const [review, confirm] = useState(false);
+  async function save() {
+    start(true);
+    const issues: string[] = [];
+    let done = 0;
+    for (const t of items) {
+      try {
+        await api.save(t, changes);
+      } catch (e) {
+        issues.push(title(t) + " · " + String(e));
+      }
+      progress(++done);
+    }
+    finish(issues);
+    start(false);
+  }
+  function dismiss() {
+    if (busy) return;
+    close();
+    if (errors) refresh();
+  }
+  return (
+    <Sheet title={"批量编辑 · " + items.length + " 首"} close={dismiss}>
+      <div className="scroll">
+        {errors ? (
+          <>
+            <h3>已保存 {items.length - errors.length} 首</h3>
+            {errors.map((v, i) => (
+              <p key={i}>{v}</p>
+            ))}
+          </>
+        ) : review ? (
+          <>
+            <p>下列字段会覆盖所选歌曲的原值。每首歌将在原目录保留一份备份。</p>
+            {Object.entries(changes).map(([k, v]) => (
+              <p key={k}>
+                {names[k]}　<b>{v}</b>
+              </p>
+            ))}
+            <hr />
+            {items.map((t) => (
+              <p key={t.path}>{t.path}</p>
+            ))}
+          </>
+        ) : (
+          <>
+            <p>留空的字段保持原值</p>
+            <FieldsForm
+              keys={names}
+              values={values}
+              change={(k, v) => set({ ...values, [k]: v })}
+            />
+          </>
+        )}
+      </div>
+      <footer>
+        <button
+          disabled={busy}
+          onClick={review && !errors ? () => confirm(false) : dismiss}
+        >
+          {errors ? "完成" : review ? "返回" : "取消"}
+        </button>
+        {!errors && (
+          <button
+            className="primary"
+            disabled={busy || !Object.keys(changes).length}
+            onClick={review ? save : () => confirm(true)}
+          >
+            {busy
+              ? count + " / " + items.length
+              : review
+                ? "确认写入"
+                : "预览更改"}
+          </button>
+        )}
+      </footer>
+    </Sheet>
+  );
+}
