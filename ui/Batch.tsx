@@ -6,16 +6,19 @@ import { Sheet, FieldsForm } from "./parts";
 export function Batch({
   items,
   close,
-  refresh,
+  apply,
 }: {
   items: Track[];
   close: () => void;
-  refresh: () => void;
+  apply: (updated: Track[], bytes?: number) => void;
 }) {
   const [values, set] = useState<Fields>({});
   const [count, progress] = useState(0);
   const [busy, start] = useState(false);
   const [errors, finish] = useState<string[]>();
+  const [saved, setSaved] = useState<{ tracks: Track[]; bytes?: number }>({
+    tracks: [],
+  });
   const changes = Object.fromEntries(
     Object.entries(values).filter(([, v]) => v.trim()),
   );
@@ -23,22 +26,27 @@ export function Batch({
   async function save() {
     start(true);
     const issues: string[] = [];
+    const updated: Track[] = [];
+    let latestBytes: number | undefined;
     let done = 0;
     for (const t of items) {
       try {
-        await api.save(t, changes);
+        const res = await api.save(t, changes);
+        updated.push(res.summary);
+        latestBytes = res.bytes;
       } catch (e) {
         issues.push(title(t) + " · " + message(e));
       }
       progress(++done);
     }
+    setSaved({ tracks: updated, bytes: latestBytes });
     finish(issues);
     start(false);
   }
   function dismiss() {
     if (busy) return;
     close();
-    if (errors) refresh();
+    if (saved.tracks.length) apply(saved.tracks, saved.bytes);
   }
   return (
     <Sheet title={tr("批量编辑 · ") + items.length + tr(" 首")} close={dismiss}>

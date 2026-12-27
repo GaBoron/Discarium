@@ -219,3 +219,23 @@ test("preview artwork skips conflicting albums, artists and timings without modi
   );
   assert.equal(row.image, "");
 });
+
+import { mergeTracks } from "../ui/model.ts";
+
+test("missing cover filter excludes unreadable and pending covers and mergeTracks updates in place", () => {
+  const ready = { ...a, path: "1.flac", cover: "data:image/jpeg;base64,abc", coverState: "ready" };
+  const unreadable = { ...b, path: "2.flac", cover: "", coverState: "unreadable" };
+  const pending = { ...b, path: "3.flac", cover: "", coverState: "pending" };
+  const missing = { ...b, path: "4.flac", cover: "", coverState: "none" };
+  const all = [ready, unreadable, pending, missing];
+
+  assert.deepEqual(filter(all, "", 2), [missing]);
+
+  const updated = { ...unreadable, fields: { ...unreadable.fields, title: "已更新" } };
+  const merged = mergeTracks(all, [updated]);
+  assert.equal(merged.length, 4);
+  assert.equal(merged[0], ready);
+  assert.equal(merged[1], updated);
+  assert.equal(merged[2], pending);
+  assert.equal(merged[3], missing);
+});

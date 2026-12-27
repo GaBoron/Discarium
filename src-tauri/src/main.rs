@@ -7,7 +7,7 @@ mod tags;
 mod updates;
 use anyhow::{Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use library::{Library, Snapshot};
+use library::{Library, SaveOutcome, Snapshot};
 use std::{
     fs,
     path::PathBuf,
@@ -89,12 +89,13 @@ async fn save(
     stamp: String,
     patch: Fields,
     cover: Option<String>,
-) -> Result<Track, String> {
+) -> Result<SaveOutcome, String> {
     let shared = state.inner().clone();
     work(move || {
-        let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+        let mut library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
         library.check(&path)?;
-        tags::write(&path, &stamp, &patch, cover.as_deref())
+        let saved = tags::write(&path, &stamp, &patch, cover.as_deref())?;
+        Ok(library.record_save(&path, saved, cover.is_some()))
     })
     .await
 }
