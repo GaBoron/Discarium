@@ -78,3 +78,83 @@ test("rest markers and combining characters share the correct frame layout", () 
   assert.equal(voice.words[1].offset, 6);
   assert.deepEqual([...voice.sample(600, true)], [1, 0.5, 0]);
 });
+
+test("sparse audio readings produce continuous frames at playback speed", async () => {
+  const { PreviewClock } = await server.ssrLoadModule("/ui/previewClock.ts");
+  for (const hz of [60, 120]) {
+    for (const speed of [0.5, 0.75, 1]) {
+      const clock = new PreviewClock();
+      clock.reset(1000, 0);
+      const frames = [];
+      const stop = clock.subscribe((ms) => frames.push(ms));
+      for (let i = 1; i <= hz; i++) {
+        const now = (i * 1000) / hz;
+        clock.advance(1000 + Math.floor(now / 250) * 250 * speed, now, speed);
+      }
+      assert.equal(frames.length, hz);
+      frames.forEach((ms, i) =>
+        assert.ok(
+          Math.abs(ms - 1000 - (((i + 1) * 1000) / hz) * speed) < 0.001,
+        ),
+      );
+      clock.reset(200, 1001);
+      assert.equal(frames.at(-1), 200);
+      stop();
+      clock.advance(200, 1020, speed);
+      assert.equal(frames.at(-1), 200);
+    }
+  }
+});
+
+test("stalled audio stops extrapolating and a seek resets the estimate", async () => {
+  const { PreviewClock } = await server.ssrLoadModule("/ui/previewClock.ts");
+  const clock = new PreviewClock();
+  clock.reset(0, 0);
+  for (let i = 1; i <= 100; i++) clock.advance(0, i * 10, 1);
+  assert.equal(clock.time, 350);
+  clock.reset(5000, 1000);
+  clock.advance(5016, 1016, 1);
+  assert.equal(clock.time, 5016);
+  clock.advance(300, 1032, 1);
+  assert.equal(clock.time, 300);
+});
+
+test("a single soft sweep crosses unequal glyph widths without quantizing to letters", async (t) => {
+  const { PreviewClock } = await server.ssrLoadModule("/ui/previewClock.ts");
+  const { paintVoice } = await server.ssrLoadModule("/ui/voicePainter.ts");
+  const clock = new PreviewClock();
+  clock.reset(0, 0);
+  const nodes = [6, 24].map((width) => ({
+    width,
+    style: {
+      setProperty(key, value) {
+        this[key] = value;
+      },
+    },
+  }));
+  const root = { fontSize: 20, querySelectorAll: () => nodes };
+  globalThis.getComputedStyle = (node) => node;
+  globalThis.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+  };
+  t.after(() => {
+    delete globalThis.getComputedStyle;
+    delete globalThis.ResizeObserver;
+  });
+  const voice = motion.prepareVoice(
+    { bg: false, words: [{ text: "iW", start: 0, end: 1000 }] },
+    1000,
+  );
+  const dispose = paintVoice(root, voice, clock, false);
+  const frames = [];
+  for (let i = 0; i <= 100; i++) {
+    clock.advance(Math.floor(i / 25) * 250, i * 10, 1);
+    const edges = nodes.map((n) => parseFloat(n.style["--edge"]));
+    assert.ok(Math.abs(edges[0] - Math.min(11, 0.4 * i - 5)) < 0.001);
+    assert.ok(Math.abs(edges[1] - Math.max(-5, 0.4 * i - 11)) < 0.001);
+    frames.push(edges.join(","));
+  }
+  assert.equal(new Set(frames).size, 101);
+  dispose();
+});

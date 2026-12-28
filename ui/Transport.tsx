@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
 import { ExpandablePanel } from "./parts";
+import { PreviewClock } from "./previewClock";
 import { PlaybackPreview } from "./PlaybackPreview";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -47,6 +48,7 @@ export function Transport({
   jump?: { ms: number };
 }) {
   const ref = useRef<HTMLAudioElement>(null);
+  const [clock] = useState(() => new PreviewClock());
   const [waveform, showWaveform] = useState<boolean>();
   const [url, load] = useState("");
   const [playing, play] = useState(false);
@@ -81,11 +83,17 @@ export function Transport({
     const value = Math.max(0, Math.min(length, ms));
     if (ref.current?.readyState && !error)
       ref.current.currentTime = value / 1000;
+    clock.reset(value);
     set(value);
   }
   useEffect(() => {
     if (jump) seek(jump.ms);
   }, [jump]);
+  function syncAudio() {
+    const ms = ref.current!.currentTime * 1000;
+    clock.reset(ms);
+    set(Math.round(ms));
+  }
   function failed() {
     report(tr("无法播放此格式，可拖动进度条手动打点。"));
   }
@@ -97,17 +105,26 @@ export function Transport({
   useEffect(() => {
     if (!playing) return;
     let frame = 0;
+    let lastControls = -Infinity;
     function update() {
-      const t = Math.round(ref.current!.currentTime * 1000);
+      const audio = ref.current!;
+      const t = audio.currentTime * 1000;
+      const stamp = performance.now();
       if (loop && canLoop && (t >= end || t < start)) seek(start);
       else {
-        set(t);
+        if (audio.paused || audio.seeking || audio.readyState < 3)
+          clock.reset(t, stamp);
+        else clock.advance(t, stamp, audio.playbackRate);
+        if (stamp - lastControls >= 1000 / 30) {
+          lastControls = stamp;
+          set(Math.round(t));
+        }
       }
       frame = requestAnimationFrame(update);
     }
     frame = requestAnimationFrame(update);
     return () => cancelAnimationFrame(frame);
-  }, [playing, loop, start, end]);
+  }, [clock, playing, loop, start, end]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
@@ -155,13 +172,23 @@ export function Transport({
             size(Math.round(e.currentTarget.duration * 1000));
           e.currentTarget.playbackRate = rate;
         }}
-        onPlay={() => play(true)}
-        onPause={() => play(false)}
+        onPlay={() => {
+          syncAudio();
+          play(true);
+        }}
+        onPause={() => {
+          syncAudio();
+          play(false);
+        }}
+        onWaiting={syncAudio}
+        onPlaying={syncAudio}
+        onSeeked={syncAudio}
+        onRateChange={syncAudio}
         onError={failed}
       />
       {previewHost &&
         createPortal(
-          <PlaybackPreview lines={lines} time={time} selected={cue} />,
+          <PlaybackPreview lines={lines} clock={clock} selected={cue} />,
           previewHost,
         )}
       <ExpandablePanel id="playback-details" open={!!waveform}>

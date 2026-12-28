@@ -1,7 +1,15 @@
-import { memo, useMemo, type CSSProperties } from "react";
+import {
+  memo,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { useReducedMotion } from "motion/react";
 import type { Cue } from "./lyrics";
 import { text as tr } from "./locale";
+import type { PreviewClock } from "./previewClock";
+import { paintVoice } from "./voicePainter";
 import { prepareVoice } from "./pluginMotion";
 import { usePreviewScroll } from "./previewScroll";
 
@@ -13,15 +21,40 @@ function lineEnd(lines: Cue[], i: number) {
   return last.end ?? (next != null && next > from ? next : from + 3000);
 }
 
-export function PlaybackPreview({
+// A new React tree is needed only when entering or leaving a line.
+// Glyphs subscribe directly to the same clock, independent of control renders.
+function useLineTime(lines: Cue[], clock: PreviewClock) {
+  const snapshot = useMemo(() => {
+    const edges = lines
+      .flatMap((cue, i) => {
+        const start = cue.words[0].start;
+        return start == null ? [] : [start, lineEnd(lines, i)];
+      })
+      .sort((a, b) => a - b);
+    return () => {
+      let lo = 0,
+        hi = edges.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (edges[mid] <= clock.time) lo = mid + 1;
+        else hi = mid;
+      }
+      return edges[lo - 1] ?? -1;
+    };
+  }, [lines, clock]);
+  return useSyncExternalStore(clock.subscribe, snapshot, snapshot);
+}
+
+export const PlaybackPreview = memo(function PlaybackPreview({
   lines,
-  time,
+  clock,
   selected,
 }: {
   lines: Cue[];
-  time: number;
+  clock: PreviewClock;
   selected?: Cue;
 }) {
+  const time = useLineTime(lines, clock);
   const reduced = !!useReducedMotion();
   const active = new Set<number>();
   let focus = -1;
@@ -60,7 +93,8 @@ export function PlaybackPreview({
             key={cue.rowId}
             cue={cue}
             focus={i === focus}
-            time={playing ? time : null}
+            playing={playing}
+            clock={clock}
             end={lineEnd(lines, i)}
             reduced={reduced}
           />
@@ -68,70 +102,58 @@ export function PlaybackPreview({
       })}
     </section>
   );
-}
+});
 
 const PreviewLine = memo(function PreviewLine({
   cue,
   focus,
-  time,
+  clock,
+  playing,
   end,
   reduced,
 }: {
   cue: Cue;
   focus: boolean;
-  time: number | null;
+  clock: PreviewClock;
+  playing: boolean;
   end: number;
   reduced: boolean;
 }) {
-  const playing = time != null;
+  const text = useRef<HTMLElement>(null);
+  // A plain line timestamp has no per-word duration to sweep.
+  const timed = cue.words.length > 1 || cue.words[0].end != null;
   const voice = useMemo(
-    () => (playing ? prepareVoice(cue, end) : null),
-    [cue, end, playing],
+    () => (playing && timed ? prepareVoice(cue, end) : null),
+    [cue, end, playing, timed],
   );
-  const frame = time == null ? null : voice?.sample(time, reduced);
+  useLayoutEffect(() => {
+    if (voice) return paintVoice(text.current!, voice, clock, reduced);
+  }, [voice, clock, reduced]);
   return (
     <div
       className="preview-line"
       data-id={cue.rowId}
       data-active={playing}
+      data-timed={timed}
       data-focus={focus}
       data-duet={cue.duet}
       data-bg={cue.bg}
     >
-      <strong>
+      <strong ref={text}>
         {cue.bg && "("}
-        {voice && frame
-          ? voice.words.map(({ glyphs, offset }, i) => (
-              <span key={i} className="preview-word">
-                {glyphs.map((glyph, j) => {
-                  const at = offset + j * 5;
-                  const progress = Math.max(
-                    0,
-                    Math.min(1, frame[i] * glyphs.length - j),
-                  );
-                  const style: CSSProperties & { "--edge": string } = {
-                    "--edge": progress * 120 - 10 + "%",
-                  };
-                  if (!reduced) {
-                    style.transform = `translate(${frame[at + 2]}em,${-frame[at]}em) scale(${frame[at + 1]})`;
-                    if (frame[at + 3] > 0)
-                      style.textShadow = `0 0 ${frame[at + 4]}em color-mix(in srgb,var(--blue) ${frame[at + 3] * 100}%,transparent)`;
-                  }
-                  return (
-                    <span className="preview-glyph" key={j} style={style}>
+        {cue.words.map((word, i) =>
+          word.rest ? null : (
+            <span className="preview-word" key={i}>
+              {voice
+                ? voice.words[i].glyphs.map((glyph, j) => (
+                    <span className="preview-glyph" key={j}>
                       {glyph}
                     </span>
-                  );
-                })}
-              </span>
-            ))
-          : cue.words.map((word, i) =>
-              word.rest ? null : (
-                <span key={i} className="preview-word">
-                  {word.text}
-                </span>
-              ),
-            )}
+                  ))
+                : word.text}
+            </span>
+          ),
+        )}
         {cue.bg && ")"}
       </strong>
       {cue.translation && <small>{cue.translation}</small>}

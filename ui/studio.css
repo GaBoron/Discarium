@@ -493,7 +493,12 @@ main.making > :is(aside, article) {
 .preview-host {
   overflow: clip;
 }
+[data-theme="dark"] .playback-preview {
+  --preview-ink: #fff;
+}
 .playback-preview {
+  --preview-ink: var(--ink);
+  color: var(--preview-ink);
   width: var(--preview-width);
   height: 100%;
   position: relative;
@@ -505,14 +510,19 @@ main.making > :is(aside, article) {
 .preview-line {
   padding: 10px clamp(12px, 1.2vw, 20px);
   transform-origin: left center;
-  opacity: 0.5;
-  transition: opacity 260ms var(--ease);
+  color: color-mix(in srgb, var(--preview-ink) 38%, transparent);
+  transition: color 260ms var(--ease);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.preview-line[data-active="true"],
 .preview-line[data-focus="true"] {
-  opacity: 1;
+  color: color-mix(in srgb, var(--preview-ink) 48%, transparent);
+}
+.preview-line[data-active="true"] {
+  color: color-mix(in srgb, var(--preview-ink) 58%, transparent);
+}
+.preview-line[data-active="true"][data-timed="false"] {
+  color: var(--preview-ink);
 }
 .preview-line[data-duet="true"] {
   text-align: right;
@@ -531,8 +541,12 @@ main.making > :is(aside, article) {
   font-size: clamp(12px, 1vw, 15px);
   line-height: 1.45;
   white-space: pre-wrap;
-  color: var(--label);
+  color: inherit;
+  transition: color 260ms var(--ease);
   margin-top: 3px;
+}
+.preview-line[data-active="true"] small {
+  color: var(--label);
 }
 .preview-word {
   display: inline-block;
@@ -541,11 +555,11 @@ main.making > :is(aside, article) {
 .preview-glyph {
   display: inline-block;
   white-space: pre;
-  color: transparent;
+  -webkit-text-fill-color: transparent;
   background-image: linear-gradient(
     90deg,
-    var(--blue) calc(var(--edge) - 10%),
-    var(--grey) calc(var(--edge) + 10%)
+    var(--preview-ink) calc(var(--edge, -0.25em) - 0.25em),
+    currentColor calc(var(--edge, -0.25em) + 0.25em)
   );
   background-clip: text;
 }
