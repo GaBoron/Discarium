@@ -62,4 +62,4 @@ Discarium 将曲库管理、音频标签编辑、在线信息匹配、歌词格�
 
 ## 许可
 
-采用 [GNU General Public License v3.0](LICENSE) 发布。
+Discarium 主体采用 [GNU General Public License v3.0](LICENSE) 发布。歌词预览的 [运动模块](lyric-motion) 保留 [AGPL-3.0-only](lyric-motion/LICENSE) 许可，移植自 GaBoron 的 [AMLL into SPW](https://github.com/GaBoron/AMLL-into-SPW/tree/ef66cb74e03b8d71fda3ab72fcb127018865e50f/native/core/src/time)，其浮起、长音强调和弹簧算法源自 SteveXMH 及贡献者维护的 [Apple Music-like Lyrics](https://github.com/amll-dev/applemusic-like-lyrics/tree/ca0f41d67882d936c0365ffd99c16841ea2fa39d/packages/core/src/lyric-player)。本项目将 JNI 接口替换为 WebAssembly 接口，并为 WebView 适配画面布局和滚动。

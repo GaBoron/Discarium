@@ -39,7 +39,9 @@ jobs:
           cache: npm
 
       - name: Set up Rust MSVC
-        run: rustup default stable-x86_64-pc-windows-msvc
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          rustup target add wasm32-unknown-unknown
 
       - uses: actions/cache@v5
         with:

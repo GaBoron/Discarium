@@ -13,6 +13,7 @@ import {
   Search,
   Download,
   AudioLines,
+  PanelRight,
 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
 import { text as tr, message } from "./locale";
@@ -80,6 +81,8 @@ export function Studio({
   const lastMarked = useRef<{ line: number; word: number } | undefined>(
     undefined,
   );
+  const [preview, showPreview] = useState(true);
+  const [previewHost, setPreviewHost] = useState<HTMLDivElement | null>(null);
   const [annotations, showAnnotations] = useState(false);
   function edit(score: Score) {
     lastMarked.current = undefined;
@@ -188,6 +191,14 @@ export function Studio({
         <AudioLines />
         <b>{title(track)}</b>
         <div className="grow" data-tauri-drag-region />
+        <button
+          aria-label={tr("歌词预览")}
+          aria-pressed={preview}
+          disabled={!cue}
+          onClick={() => showPreview(!preview)}
+        >
+          <PanelRight />
+        </button>
         <button onClick={() => view(true)} aria-label={tr("打轴历史")}>
           <History />
         </button>
@@ -313,7 +324,14 @@ export function Studio({
               </label>
             </div>
           </ExpandablePanel>
-          <TimingGrid score={now} select={select} seek={seek} />
+          <div className="timing-workspace grow" data-preview={preview}>
+            <TimingGrid score={now} select={select} seek={seek} />
+            <div
+              className="preview-host"
+              ref={setPreviewHost}
+              inert={!preview}
+            />
+          </div>
         </>
       ) : (
         <TransitionItem
@@ -358,6 +376,7 @@ export function Studio({
         )}
       </div>
       <Transport
+        previewHost={preview ? previewHost : null}
         track={track}
         cue={cue}
         word={word}

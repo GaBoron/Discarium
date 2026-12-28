@@ -1,17 +1,15 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  type CSSProperties,
-} from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { memo, useMemo, type CSSProperties } from "react";
+import { useReducedMotion } from "motion/react";
 import type { Cue } from "./lyrics";
+import { text as tr } from "./locale";
+import { prepareVoice } from "./pluginMotion";
+import { usePreviewScroll } from "./previewScroll";
 
-function lineEnd(lines: Cue[], index: number) {
-  const words = lines[index].words;
+function lineEnd(lines: Cue[], i: number) {
+  const words = lines[i].words;
   const last = words.at(-1)!;
   const from = last.start ?? words[0].start ?? 0;
-  const next = lines[index + 1]?.words[0].start;
+  const next = lines[i + 1]?.words[0].start;
   return last.end ?? (next != null && next > from ? next : from + 3000);
 }
 
@@ -24,111 +22,120 @@ export function PlaybackPreview({
   time: number;
   selected?: Cue;
 }) {
-  const visible: { cue: Cue; end: number }[] = [];
-  for (let i = lines.length - 1; i >= 0 && visible.length < 2; i--) {
-    const cue = lines[i];
-    const start = cue.words[0].start;
+  const reduced = !!useReducedMotion();
+  const active = new Set<number>();
+  let focus = -1;
+  let latest = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const start = lines[i].words[0].start;
     if (start == null || time < start) continue;
-    const end = lineEnd(lines, i);
-    if (time < end) visible.unshift({ cue, end });
+    if (start >= latest) {
+      latest = start;
+      focus = i;
+    }
+    if (time < lineEnd(lines, i)) active.add(i);
   }
-  // Keep the editing context visible before the first mark and in gaps.
-  if (!visible.length && selected) visible.push({ cue: selected, end: 0 });
-
+  // Keep the lead in view when a background voice starts midway through it.
+  for (const i of active) if (!lines[i].bg) focus = i;
+  if (focus < 0 || (!active.size && selected?.words[0].start == null))
+    focus = selected ? lines.indexOf(selected) : 0;
+  const panel = usePreviewScroll(
+    focus,
+    reduced,
+    lines,
+    Array.from(active).join(","),
+  );
+  const first = Math.max(0, focus - 10);
   return (
-    <div className="playback-preview" data-overlap={visible.length > 1}>
-      <AnimatePresence initial={false} mode="popLayout">
-        {visible.map(({ cue, end }) => (
-          <motion.div
+    <section
+      ref={panel}
+      className="playback-preview"
+      aria-label={tr("歌词预览")}
+    >
+      {lines.slice(first, focus + 11).map((cue, j) => {
+        const i = first + j;
+        const playing = active.has(i);
+        return (
+          <PreviewLine
             key={cue.rowId}
-            className="preview-voice"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.2 }}
-          >
-            <PreviewLine cue={cue} time={time} end={end} />
-          </motion.div>
-        ))}
-      </AnimatePresence>
-    </div>
+            cue={cue}
+            focus={i === focus}
+            time={playing ? time : null}
+            end={lineEnd(lines, i)}
+            reduced={reduced}
+          />
+        );
+      })}
+    </section>
   );
 }
 
-function PreviewLine({
+const PreviewLine = memo(function PreviewLine({
   cue,
+  focus,
   time,
   end,
+  reduced,
 }: {
   cue: Cue;
-  time: number;
+  focus: boolean;
+  time: number | null;
   end: number;
+  reduced: boolean;
 }) {
-  const viewport = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
-  let current = -1;
-  if (end) {
-    for (let i = cue.words.length - 1; i >= 0; i--) {
-      const { start, rest } = cue.words[i];
-      if (!rest && start != null && start <= time) {
-        current = i;
-        break;
-      }
-    }
-  }
-  const follow = useCallback(() => {
-    const box = viewport.current!;
-    const word = box.querySelector<HTMLElement>('[aria-current="true"]');
-    const top = word
-      ? word.offsetTop + (word.offsetHeight - box.clientHeight) / 2
-      : 0;
-    box.scrollTo({
-      top: Math.max(0, top),
-      behavior: reduced ? "instant" : "smooth",
-    });
-  }, [reduced]);
-  useLayoutEffect(follow, [current, follow]);
-  useLayoutEffect(() => {
-    const observer = new ResizeObserver(follow);
-    observer.observe(viewport.current!);
-    return () => observer.disconnect();
-  }, [follow]);
+  const playing = time != null;
+  const voice = useMemo(
+    () => (playing ? prepareVoice(cue, end) : null),
+    [cue, end, playing],
+  );
+  const frame = time == null ? null : voice?.sample(time, reduced);
   return (
     <div
-      className="preview-viewport scroll"
-      ref={viewport}
+      className="preview-line"
+      data-id={cue.rowId}
+      data-active={playing}
+      data-focus={focus}
       data-duet={cue.duet}
       data-bg={cue.bg}
     >
-      <div className="preview-text">
-        <strong>
-          {cue.bg && "("}
-          {cue.words.map((word, i) => {
-            if (word.rest) return null;
-            const start = word.start;
-            const stop = word.end ?? cue.words[i + 1]?.start ?? end;
-            const fraction =
-              !end || start == null || time < start
-                ? 0
-                : stop <= start
-                  ? 1
-                  : Math.min(1, (time - start) / (stop - start));
-            return (
-              <span
-                key={i}
-                aria-current={i === current}
-                data-singing={i === current && fraction < 1}
-                style={{ "--edge": fraction * 120 - 10 + "%" } as CSSProperties}
-              >
-                {word.text}
+      <strong>
+        {cue.bg && "("}
+        {voice && frame
+          ? voice.words.map(({ glyphs, offset }, i) => (
+              <span key={i} className="preview-word">
+                {glyphs.map((glyph, j) => {
+                  const at = offset + j * 5;
+                  const progress = Math.max(
+                    0,
+                    Math.min(1, frame[i] * glyphs.length - j),
+                  );
+                  const style: CSSProperties & { "--edge": string } = {
+                    "--edge": progress * 120 - 10 + "%",
+                  };
+                  if (!reduced) {
+                    style.transform = `translate(${frame[at + 2]}em,${-frame[at]}em) scale(${frame[at + 1]})`;
+                    if (frame[at + 3] > 0)
+                      style.textShadow = `0 0 ${frame[at + 4]}em color-mix(in srgb,var(--blue) ${frame[at + 3] * 100}%,transparent)`;
+                  }
+                  return (
+                    <span className="preview-glyph" key={j} style={style}>
+                      {glyph}
+                    </span>
+                  );
+                })}
               </span>
-            );
-          })}
-          {cue.bg && ")"}
-        </strong>
-        {cue.translation && <small>{cue.translation}</small>}
-        {cue.roman && <small>{cue.roman}</small>}
-      </div>
+            ))
+          : cue.words.map((word, i) =>
+              word.rest ? null : (
+                <span key={i} className="preview-word">
+                  {word.text}
+                </span>
+              ),
+            )}
+        {cue.bg && ")"}
+      </strong>
+      {cue.translation && <small>{cue.translation}</small>}
+      {cue.roman && <small>{cue.roman}</small>}
     </div>
   );
-}
+});

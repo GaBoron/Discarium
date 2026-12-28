@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { ExpandablePanel } from "./parts";
 import { PlaybackPreview } from "./PlaybackPreview";
 import { useEffect, useRef, useState } from "react";
@@ -17,6 +18,7 @@ import { chord, keyName, type Bindings } from "./StudioOptions";
 import { Timeline } from "./Timeline";
 
 export function Transport({
+  previewHost,
   track,
   keys,
   lines,
@@ -30,6 +32,7 @@ export function Transport({
   word,
   adjust,
 }: {
+  previewHost: HTMLDivElement | null;
   track: Track;
   keys: Bindings;
   lines: Cue[];
@@ -156,20 +159,22 @@ export function Transport({
         onPause={() => play(false)}
         onError={failed}
       />
+      {previewHost &&
+        createPortal(
+          <PlaybackPreview lines={lines} time={time} selected={cue} />,
+          previewHost,
+        )}
       <ExpandablePanel id="playback-details" open={!!waveform}>
         {waveform !== undefined && (
-          <div className="playback-details">
-            <Timeline
-              url={track.size < 128 * 1024 * 1024 ? url : ""}
-              length={length}
-              time={time}
-              seek={seek}
-              cue={cue}
-              word={word}
-              adjust={adjust}
-            />
-            <PlaybackPreview lines={lines} time={time} selected={cue} />
-          </div>
+          <Timeline
+            url={track.size < 128 * 1024 * 1024 ? url : ""}
+            length={length}
+            time={time}
+            seek={seek}
+            cue={cue}
+            word={word}
+            adjust={adjust}
+          />
         )}
       </ExpandablePanel>
       <div className="line scrub">
