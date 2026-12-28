@@ -163,15 +163,24 @@ fn lyric_response() {
     );
     let bilingual = online::extract_lyrics(&json!({
         "code":200,
-        "lrc":{"lyric":"[00:00.00]A\n[00:01.25]B"},
-        "tlyric":{"lyric":"[00:01.250]乙\n[00:02.00]丙"}
+        "lrc":{"lyric":"[00:00.50]A\n[00:01.25]B"},
+        "tlyric":{"lyric":"[00:01.250]乙\n[00:02.00]丙"},
+        "romalrc":{"lyric":"[00:01.30]yi"}
     }))
     .unwrap();
     let doc = lyrics::parse(&bilingual).unwrap();
-    assert_eq!(doc.lines.len(), 2);
-    assert_eq!(doc.lines[0].translation, "");
+    assert!(doc.lines[0].translation.is_empty());
     assert_eq!(doc.lines[1].translation, "乙");
-    assert_eq!(lyrics::with_translation(text, "[00:04]甲"), text);
+    assert_eq!(
+        lyrics::render(&doc.lines, "LRC").unwrap(),
+        "[00:00.500]A\n[00:01.250]B\n[00:01.250]乙\n[00:01.250]yi"
+    );
+    assert_eq!(
+        online::extract_lyrics(&json!({
+            "code":200, "lrc":{"lyric":text}, "tlyric":{"lyric":"[00:04]甲"}
+        })).unwrap(),
+        text
+    );
     for invalid in [
         json!({"code":200,"nolyric":true}),
         json!({"code":200,"lrc":{"lyric":" "}}),
@@ -283,8 +292,28 @@ fn provider_formats() -> anyhow::Result<()> {
 
 #[test]
 fn qq_variants() -> anyhow::Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use catalogs::providers::qq::parse_lrc_response;
     use catalogs::providers::parse;
     use serde_json::json;
+    assert!(parse_lrc_response(&json!({"code": 0, "lyric": ""})).is_err());
+    let qrc = catalogs::providers::qq::parse_qrc_xml(
+        r#"<result><contentts type="1"><![CDATA[[00:03]甲]]></contentts>
+        <content type="1"><![CDATA[[3000,1000]A(3000,1000)]]></content>
+        <contentroma type="1"><![CDATA[[00:03]a]]></contentroma></result>"#,
+    )?;
+    let qrc_doc = lyrics::parse(&qrc)?;
+    assert_eq!(qrc_doc.lines[0].translation, "甲");
+    assert_eq!(qrc_doc.lines[0].roman, "a");
+    let raw = parse_lrc_response(&json!({
+        "lyric": STANDARD.encode("[00:03.01]A"),
+        "trans": STANDARD.encode("[00:03.00]甲"),
+        "roma": STANDARD.encode("[00:03.03]a")
+    }))?;
+    assert_eq!(
+        lyrics::render(&lyrics::parse(&raw)?.lines, "LRC")?,
+        "[00:03.010]A\n[00:03.010]甲\n[00:03.010]a"
+    );
     let row = json!({"songname":"<em>A</em>","songmid":"A1","albumname":"LP","grp":[{"id":9,"name":"B"},{"mid":"A1","name":"A"}]});
     let suggestion =
         json!({"data":{"song":{"itemlist":[{"mid":"A1","name":"Song","singer":"Solo"}]}}});
@@ -1174,7 +1203,8 @@ fn aligned_providers_and_enrichment_regression() -> anyhow::Result<()> {
     // NetEase YRC + translation + romanization + instrumental check
     let ncm_out = online::extract_lyrics(&json!({
         "code": 200,
-        "yrc": {"lyric": "[1000,2000](1000,500,0)Hel(1500,1500,0)lo"},
+        "yrc": {"lyric": "{\"t\":0,\"c\":[{\"tx\":\"credit\"}]}\n[1000,2000](1000,500,0)Hel(1500,1500,0)lo"},
+        "ytlrc": {"lyric": "[00:00.00]"},
         "tlyric": {"lyric": "[00:01.00]你好"},
         "romalrc": {"lyric": "[00:01.05]he lo"}
     }))?;
@@ -1182,6 +1212,10 @@ fn aligned_providers_and_enrichment_regression() -> anyhow::Result<()> {
     assert_eq!(ncm_doc.format, "TTML");
     assert_eq!(ncm_doc.lines[0].translation, "你好");
     assert_eq!(ncm_doc.lines[0].roman, "he lo");
+    assert_eq!(
+        lyrics::render(&ncm_doc.lines, "LRC")?,
+        "[00:01.000]Hello\n[00:01.000]你好\n[00:01.000]he lo"
+    );
     assert!(
         online::extract_lyrics(&json!({"code": 200, "lrc": {"lyric": "[00:00.00]纯音乐，请欣赏"}}))
             .is_err()

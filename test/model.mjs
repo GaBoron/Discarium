@@ -33,7 +33,70 @@ test("display fallback never becomes a tag without an edit", () => {
   });
 });
 
-import { clock, lyricRows, markLine } from "../ui/lrc.ts";
+import {
+  clock,
+  lyricRows,
+  markLine,
+  lrcRoles,
+  mergeLrcRows,
+  rememberLrcRoles,
+} from "../ui/lrc.ts";
+
+test("same-time roles use script and phonetic evidence, preserving parallel voices", () => {
+  const classify = (...rows) =>
+    lrcRoles(rows.map((s) => "[00:01]" + s).join("\n"));
+  assert.deepEqual(classify("きみ", "你", "kimi wa", "ぼく"), [
+    "original",
+    "translation",
+    "roman",
+    "original",
+  ]);
+  assert.deepEqual(classify("你好", "nǐ hǎo", "hello"), [
+    "original",
+    "roman",
+    "translation",
+  ]);
+  assert.deepEqual(classify("测试", "ce4 shi4"), ["original", "roman"]);
+  assert.deepEqual(classify("우리", "uri"), ["original", "roman"]);
+  assert.deepEqual(classify("かな", "English text"), [
+    "original",
+    "translation",
+  ]);
+  assert.deepEqual(classify("甲", "<00:01.0>か<00:01.5>な", "<00:01.0>B"), [
+    "translation",
+    "original",
+    "original",
+  ]);
+  assert.deepEqual(lrcRoles("[00:01.1]A\n[00:01.100]甲\n[00:01.101]乙"), [
+    "original",
+    "translation",
+    "original",
+  ]);
+});
+
+test("explicit roles survive LRC rendering and take precedence over script guesses", () => {
+  const value = "[00:01.000]甲\n[00:01.000]jia";
+  const rows = ["甲", "jia"].map((text) => ({
+    words: [{ start: 1000, end: null, text }],
+    translation: "",
+    roman: "",
+  }));
+  assert.equal(mergeLrcRows(value, rows)[0].translation, "jia");
+  rememberLrcRoles(value, [{ translation: "", roman: "jia" }]);
+  assert.deepEqual(lrcRoles(value), ["original", "roman"]);
+  assert.deepEqual(mergeLrcRows(value, rows), [{ ...rows[0], roman: "jia" }]);
+  assert.deepEqual(lrcRoles(value + " "), ["original", "translation"]);
+  const unsorted = "[00:02.000]A\n" + value;
+  rememberLrcRoles(unsorted, [
+    { translation: "", roman: "" },
+    { translation: "", roman: "jia" },
+  ]);
+  const later = { ...rows[0], words: [{ start: 2000, end: null, text: "A" }] };
+  assert.deepEqual(mergeLrcRows(unsorted, [...rows, later]), [
+    { ...rows[0], roman: "jia" },
+    later,
+  ]);
+});
 
 test("LRC cues round across minute boundaries and preserve metadata and repeated tags", () => {
   assert.equal(clock(59.999), "01:00.00");

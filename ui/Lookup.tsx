@@ -1,5 +1,6 @@
 import { text as tr, message } from "./locale";
-import { LyricCode } from "./LyricCode";
+import { LyricCode, LyricLegend } from "./LyricCode";
+import { parseLyrics, renderLyrics } from "./lyrics";
 import { Picker } from "./Picker";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { Search, ChevronLeft, Check, ArrowDownToLine } from "lucide-react";
@@ -143,6 +144,10 @@ export function Lookup({
   const [results, setResults] = useState<Match[]>();
   const previews = useMemo(() => previewCovers(results ?? []), [results]);
   const [candidate, setCandidate] = useState<Match>();
+  const [lrc, setLrc] = useState("");
+  const [roles, setRoles] = useState({ translation: false, roman: false });
+  const [useLrc, setUseLrc] = useState(false);
+  const previewText = useLrc ? lrc : (candidate?.fields.lyrics ?? "");
   const [verifiedProfile, setVerifiedProfile] =
     useState<LyricsQualityProfile>();
   const [detailNotice, setDetailNotice] = useState("");
@@ -259,17 +264,23 @@ export function Lookup({
         value = await api.lyrics(c.id, c.source, c.context);
         if (key) lyricCache.set(key, value);
       }
-      let profile = key ? profileCache.get(key) : undefined;
-      if (!profile) {
-        try {
-          const parsed = await api.parseLyrics(value);
-          profile = evaluateParsedLyricsQuality(parsed, trackQuery.durationMs);
-        } catch {
-          profile = evaluateLyricsQuality(value, trackQuery.durationMs);
-        }
-        if (key) profileCache.set(key, profile);
-      }
+      const parsed = await parseLyrics(value).catch(() => undefined);
+      const profile = parsed
+        ? evaluateParsedLyricsQuality(parsed, trackQuery.durationMs)
+        : evaluateLyricsQuality(value, trackQuery.durationMs);
+      if (key) profileCache.set(key, profile);
+      const translation = Boolean(
+        parsed?.lines.some((line) => line.translation.trim()),
+      );
+      const roman = Boolean(parsed?.lines.some((line) => line.roman.trim()));
+      const lineText =
+        parsed?.format === "TTML" && (translation || roman)
+          ? await renderLyrics(parsed.lines, "LRC").catch(() => "")
+          : "";
       if (request !== generation.current) return;
+      setLrc(lineText);
+      setRoles({ translation, roman });
+      setUseLrc(Boolean(lineText));
       setVerifiedProfile(profile);
       setCandidate({
         ...c,
@@ -515,7 +526,24 @@ export function Lookup({
             {verifiedProfile && (
               <small>{qualitySummary(verifiedProfile)}</small>
             )}
-            <LyricCode value={candidate.fields.lyrics} />
+            {(roles.translation || roles.roman) && (
+              <div className="line">
+                <LyricLegend {...roles} />
+                {lrc && (
+                  <Picker
+                    compact
+                    label={tr("目标格式")}
+                    options={["LRC", "TTML"]}
+                    value={useLrc ? "LRC" : "TTML"}
+                    onChange={(format) => setUseLrc(format === "LRC")}
+                  />
+                )}
+              </div>
+            )}
+            <LyricCode value={previewText} />
+            {useLrc && (
+              <small>{tr("只保留逐行时间，翻译和音译另起一行。")}</small>
+            )}
             <footer>
               <small>
                 {draft.fields.lyrics
@@ -529,7 +557,7 @@ export function Lookup({
                     ...draft,
                     fields: {
                       ...draft.fields,
-                      lyrics: candidate.fields.lyrics,
+                      lyrics: previewText,
                     },
                   });
                   close();

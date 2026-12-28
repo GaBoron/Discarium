@@ -116,17 +116,6 @@ export const api = {
   },
   lyrics: (id: string, source: string, context?: Record<string, string>) =>
     invoke<string>("fetch_lyrics", { id, source, context: context ?? null }),
-  parseLyrics: (value: string) =>
-    invoke<{
-      format: string;
-      lines: {
-        words: { text: string; start: number | null; end: number | null }[];
-        translation: string;
-        roman: string;
-        duet: boolean;
-        bg: boolean;
-      }[];
-    }>("parse_lyrics", { value }),
   enrich: (candidate: Candidate, source: string) =>
     invoke<EnrichedCandidate>("enrich_candidate", { candidate, source }),
   cover: (url: string) => invoke<string>("fetch_cover", { url }),

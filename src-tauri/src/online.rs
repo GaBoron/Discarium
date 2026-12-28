@@ -346,57 +346,67 @@ pub fn lyrics(id: u64) -> Result<String> {
     extract_lyrics(&json)
 }
 
-fn non_empty_str<'a>(v: &'a Value) -> Option<&'a str> {
-    v.as_str().filter(|s| !s.trim().is_empty())
+fn netease_track(json: &Value, key: &str) -> Option<String> {
+    let raw = json[key]["lyric"].as_str()?.trim_start_matches('\u{feff}');
+    // NetEase interleaves JSON credit records with timed lyric rows.
+    let mut text = String::new();
+    for row in raw.split_inclusive('\n') {
+        if row.trim_start().starts_with('{')
+            && let Ok(record) = serde_json::from_str::<Value>(row)
+            && record["t"].is_number()
+            && record["c"].is_array()
+        {
+            continue;
+        }
+        text.push_str(row);
+    }
+    (!text.trim().is_empty()).then_some(text)
 }
 
 pub fn extract_lyrics(json: &Value) -> Result<String> {
     ensure!(json["code"] == 200, "网易云音乐暂不可用");
     ensure!(json["nolyric"] != true, "这首歌是纯音乐");
-    let yrc = non_empty_str(&json["yrc"]["lyric"]);
-    let lrc = non_empty_str(&json["lrc"]["lyric"]);
-    let translation_raw = non_empty_str(&json["ytlrc"]["lyric"])
-        .or_else(|| non_empty_str(&json["tlyric"]["lyric"]));
-    let roman_raw = non_empty_str(&json["yromalrc"]["lyric"])
-        .or_else(|| non_empty_str(&json["romalrc"]["lyric"]));
-
-    let translation_lines = translation_raw.and_then(|s| crate::codecs::parse_auto(s).ok());
-    let roman_lines = roman_raw.and_then(|s| crate::codecs::parse_auto(s).ok());
-
-    if let Some(yrc_raw) = yrc
-        && let Ok(doc) = crate::lyrics::parse(yrc_raw)
-        && !doc.lines.is_empty()
-    {
-        ensure!(
-            !crate::codecs::is_instrumental_lines(&doc.lines),
-            "这首歌是纯音乐"
-        );
+    let secondary = |keys: [&str; 2]| {
+        keys.into_iter().find_map(|key| {
+            let text = netease_track(json, key)?;
+            crate::codecs::parse_auto(&text).ok()
+        })
+    };
+    for key in ["yrc", "lrc"] {
+        let Some(raw) = netease_track(json, key) else {
+            continue;
+        };
+        let Ok(doc) = crate::lyrics::parse(&raw) else {
+            if key == "lrc" {
+                return Ok(raw);
+            }
+            continue;
+        };
+        let word_timed = key == "yrc";
+        if word_timed && doc.format != "YRC" {
+            continue;
+        }
         let mut lines = doc.lines;
-        crate::codecs::merge_secondary_tracks(
-            &mut lines,
-            translation_lines.as_deref(),
-            roman_lines.as_deref(),
-        );
-        return crate::codecs::render_lossless(&lines, &[]);
-    }
-
-    let lrc_raw = lrc.context("暂无可用歌词，请选择其他版本")?;
-    if let Ok(doc) = crate::lyrics::parse(lrc_raw) {
-        ensure!(
-            !crate::codecs::is_instrumental_lines(&doc.lines),
-            "这首歌是纯音乐"
-        );
-        let mut lines = doc.lines;
+        ensure!(!crate::codecs::is_instrumental_lines(&lines), "这首歌是纯音乐");
+        let (translations, roman) = if word_timed {
+            (["ytlrc", "tlyric"], ["yromalrc", "romalrc"])
+        } else {
+            (["tlyric", "ytlrc"], ["romalrc", "yromalrc"])
+        };
         let merged = crate::codecs::merge_secondary_tracks(
             &mut lines,
-            translation_lines.as_deref(),
-            roman_lines.as_deref(),
+            secondary(translations).as_deref(),
+            secondary(roman).as_deref(),
         );
-        if merged {
-            return crate::codecs::render_lossless(&lines, &[]);
+        if !word_timed && !merged {
+            return Ok(raw);
+        }
+        match crate::codecs::render_lossless(&lines, &[]) {
+            Err(_) if word_timed && json["lrc"]["lyric"].is_string() => continue,
+            result => return result,
         }
     }
-    Ok(lrc_raw.to_owned())
+    anyhow::bail!("暂无可用歌词，请选择其他版本")
 }
 
 pub(crate) fn allowed_cover(u: &reqwest::Url) -> bool {

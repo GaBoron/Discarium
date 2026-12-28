@@ -214,11 +214,14 @@ pub(super) fn search(http: &Client, query: &str) -> Result<Vec<Candidate>> {
 }
 
 fn extract_xml_tag(raw: &str, tag: &str) -> Option<String> {
-    let open = format!("<{tag}>");
+    let open = format!("<{tag}");
     let close = format!("</{tag}>");
-    let start = raw.find(&open)? + open.len();
-    let end = raw[start..].find(&close)? + start;
-    let inner = raw[start..end].trim();
+    let after_name = raw.match_indices(&open).find_map(|(index, _)| {
+        let rest = &raw[index + open.len()..];
+        rest.starts_with(|c: char| c == '>' || c.is_whitespace()).then_some(rest)
+    })?;
+    let raw = after_name.split_once('>')?.1;
+    let inner = raw.split_once(&close)?.0.trim();
     let unwrapped = inner
         .strip_prefix("<![CDATA[")
         .and_then(|s| s.strip_suffix("]]>"))
@@ -309,7 +312,12 @@ pub(super) fn fetch_lyrics(
                 ("g_tk", "5381"),
             ]),
     )?;
+    parse_lrc_response(&v)
+}
+
+pub(crate) fn parse_lrc_response(v: &Value) -> Result<String> {
     let original = decode(&text(&v["lyric"]))?;
+    ensure!(!original.trim().is_empty(), "暂无可用歌词，请选择其他版本");
     let translated = decode(&text(&v["trans"])).unwrap_or_default();
     if let Ok(doc) = crate::lyrics::parse(&original) {
         ensure!(
@@ -320,7 +328,13 @@ pub(super) fn fetch_lyrics(
         let trans_lines = (!translated.trim().is_empty())
             .then(|| crate::codecs::parse_auto(&translated).ok())
             .flatten();
-        if crate::codecs::merge_secondary_tracks(&mut lines, trans_lines.as_deref(), None) {
+        let roman = decode(&text(&v["roma"])).unwrap_or_default();
+        let roman_lines = crate::codecs::parse_auto(&roman).ok();
+        if crate::codecs::merge_secondary_tracks(
+            &mut lines,
+            trans_lines.as_deref(),
+            roman_lines.as_deref(),
+        ) {
             return crate::codecs::render_lossless(&lines, &[]);
         }
     }

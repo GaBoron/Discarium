@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { mergeLrcRows, rememberLrcRoles } from "./lrc";
 export type Word = {
   rest?: boolean;
   text: string;
@@ -15,18 +16,25 @@ export type Cue = {
 };
 export type Metadata = [string, string][];
 export type Lyrics = { metadata?: Metadata; format: string; lines: Cue[] };
-export const parseLyrics = (value: string) =>
-  invoke<Lyrics>("parse_lyrics", { value });
-export const renderLyrics = (
+export async function parseLyrics(value: string) {
+  const doc = await invoke<Lyrics>("parse_lyrics", { value });
+  if (["LRC", "Enhanced LRC", "SPL"].includes(doc.format))
+    doc.lines = mergeLrcRows(value, doc.lines);
+  return doc;
+}
+export const renderLyrics = async (
   lines: Cue[],
   target: string,
   metadata?: Metadata,
-) =>
-  invoke<string>("render_lyrics", {
+) => {
+  const text = await invoke<string>("render_lyrics", {
     lines: lines.map((c) => ({ ...c, words: c.words.filter((w) => !w.rest) })),
     target,
     metadata,
   });
+  if (target === "LRC") rememberLrcRoles(text, lines);
+  return text;
+};
 export const formats = [
   "TTML",
   "LRC",

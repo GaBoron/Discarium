@@ -318,44 +318,6 @@ fn subtitles(raw: &str) -> Result<Vec<Line>> {
     Ok(lines)
 }
 
-// Match separate provider tracks by timestamp. Keep simultaneous voices distinct
-// and use TTML so the translation stays attached when the studio opens it.
-pub fn with_translation(original: &str, translated: &str) -> String {
-    fn merge(original: &str, translated: &str) -> Option<String> {
-        let mut translations = std::collections::HashMap::new();
-        for row in translated.lines() {
-            for line in timed(row.trim()).unwrap_or_default() {
-                let word = &line.words[0];
-                if !word.text.trim().is_empty() {
-                    translations.insert(word.start?, word.text.trim().to_owned());
-                }
-            }
-        }
-        if translations.is_empty() {
-            return None;
-        }
-        let mut doc = parse(original).ok()?;
-        if doc.format != "LRC" {
-            return None;
-        }
-        let mut matched = false;
-        for line in &mut doc.lines {
-            let word = &line.words[0];
-            if let Some(text) = translations.remove(&word.start?) {
-                if text != word.text.trim() {
-                    line.translation = text;
-                    matched = true;
-                }
-            }
-        }
-        if !matched {
-            return None;
-        }
-        render(&doc.lines, "TTML").ok()
-    }
-    merge(original, translated).unwrap_or_else(|| original.to_owned())
-}
-
 pub fn parse(raw: &str) -> Result<Document> {
     let raw = raw.trim_start_matches('\u{feff}').trim();
     let format = detect(raw);

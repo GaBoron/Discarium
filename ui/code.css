@@ -1,3 +1,30 @@
+.lyric-original {
+  color: #263e71;
+}
+.lyric-translation {
+  color: #00735a;
+}
+.lyric-roman {
+  color: #a04c15;
+}
+[data-theme="dark"] .lyric-original {
+  color: #d6e3ff;
+}
+[data-theme="dark"] .lyric-translation {
+  color: #79e1bf;
+}
+[data-theme="dark"] .lyric-roman {
+  color: #ffb780;
+}
+.lyric-legend {
+  display: inline-flex;
+  gap: 12px;
+  font-weight: 600;
+}
+.lyric-legend span::before {
+  content: "●";
+  margin-right: 4px;
+}
 .lyric-code {
   --syntax-time: #145dbe;
   --syntax-mark: #913b9c;

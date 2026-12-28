@@ -1350,10 +1350,12 @@ fn align_secondary(originals: &[Line], secondary: &[Line]) -> Vec<Option<String>
 
     let mut out = vec![None; originals.len()];
     let mut cursor = 0usize;
-    for (idx, orig) in originals.iter().enumerate() {
-        let Some(start) = orig.words.first().and_then(|w| w.start) else {
-            continue;
-        };
+    let mut starts = originals
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, line)| Some((idx, line, line.words.first()?.start?)))
+        .peekable();
+    while let Some((idx, orig, start)) = starts.next() {
         let min_time = start.saturating_sub(SECONDARY_TOLERANCE_MS);
         let max_time = start.saturating_add(SECONDARY_TOLERANCE_MS);
         while cursor < timed.len() && timed[cursor].0 < min_time {
@@ -1365,6 +1367,10 @@ fn align_secondary(originals: &[Line], secondary: &[Line]) -> Vec<Option<String>
                 break;
             }
             let dist = t.abs_diff(start);
+            // A missing translation must not pull the next cue's text forward.
+            if starts.peek().is_some_and(|(_, _, next)| t.abs_diff(*next) < dist) {
+                continue;
+            }
             if best.is_none_or(|(_, d)| dist < d) {
                 best = Some((j, dist));
             }
@@ -1453,10 +1459,7 @@ pub fn sanitize_lines_for_ttml(lines: &mut [Line]) {
     }
 }
 
-/// Render parsed lines to the most faithful lossless format:
-/// - Untimed lines -> TXT
-/// - Word-synced or lines with translation/romanization/duet/bg -> TTML (lossless)
-/// - Line-synced without secondary text -> LRC
+/// Keep roles intact until preview chooses a display format.
 pub fn render_lossless(lines: &[Line], metadata: &[(String, String)]) -> Result<String> {
     let any_timed = lines
         .iter()
