@@ -1,5 +1,5 @@
 import { text as tr } from "./locale";
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo, useRef, useLayoutEffect } from "react";
 import {
   ListFilter,
   ArrowDown,
@@ -9,11 +9,12 @@ import {
   X,
   Check,
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, animate, useMotionValue } from "motion/react";
 import { Picker } from "./Picker";
 import { orderKeys, sortTracks, type OrderKey } from "./model";
-import { Cover } from "./parts";
+import { Cover, spring } from "./parts";
 import { title, duration, filter, type Track } from "./model";
+const ROW_HEIGHT = 70;
 export function Sidebar({
   hidden,
   tracks,
@@ -57,10 +58,40 @@ export function Sidebar({
     () => sortTracks(filter(tracks, q, kind), order, reverse, locale),
     [tracks, q, kind, order, reverse, locale],
   );
-  useEffect(() => {
+  const visible = results.slice(0, limit);
+  const activeIndex =
+    !multi && current ? visible.findIndex((t) => t.path === current.path) : -1;
+  const highlightY = useMotionValue(0);
+  const prevActiveIndex = useRef(-1);
+  useLayoutEffect(() => {
     setLimit(75);
     list.current?.scrollTo(0, 0);
   }, [q, kind, order, reverse]);
+  useLayoutEffect(() => {
+    const prev = prevActiveIndex.current;
+    prevActiveIndex.current = activeIndex;
+    if (activeIndex < 0) return;
+    const targetY = activeIndex * ROW_HEIGHT;
+    if (prev < 0 || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      highlightY.jump(targetY);
+      return;
+    }
+    let startY = highlightY.get();
+    const container = list.current;
+    if (container) {
+      const minY = Math.max(0, container.scrollTop - ROW_HEIGHT);
+      const maxY = Math.min(
+        container.scrollTop + container.clientHeight,
+        Math.max(0, (visible.length - 1) * ROW_HEIGHT),
+      );
+      if (startY < minY) startY = minY;
+      else if (startY > maxY) startY = maxY;
+      if (startY !== highlightY.get()) highlightY.jump(startY);
+    }
+    if (startY === targetY) return;
+    const controls = animate(highlightY, targetY, spring);
+    return () => controls.stop();
+  }, [activeIndex]);
   const labels = [
     tr("全部歌曲"),
     tr("缺少基础标签"),
@@ -206,10 +237,25 @@ export function Sidebar({
             setLimit(limit + 75);
         }}
       >
+        <AnimatePresence>
+          {activeIndex >= 0 && (
+            <motion.i
+              key="highlight"
+              aria-hidden="true"
+              className="highlight"
+              style={{ y: highlightY }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ opacity: { duration: 0.14 } }}
+            />
+          )}
+        </AnimatePresence>
         <AnimatePresence mode="popLayout">
-          {results.slice(0, limit).map((t, i) => (
+          {visible.map((t, i) => (
             <motion.button
               layout="position"
+              layoutDependency={i}
               key={t.path}
               initial={{ opacity: 0, x: -14 }}
               animate={{ opacity: 1, x: 0 }}
@@ -230,9 +276,6 @@ export function Sidebar({
                 );
               }}
             >
-              {!multi && t.path === current?.path && (
-                <motion.i className="highlight" layoutId="highlight" />
-              )}
               <span
                 aria-hidden="true"
                 className={"check " + (marks.includes(t.path) ? "checked" : "")}

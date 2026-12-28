@@ -305,7 +305,7 @@ aside header button[aria-pressed="true"] {
 }
 .row {
   position: relative;
-  isolation: isolate;
+  z-index: 1;
   width: 100%;
   text-align: left;
   padding: 11px 12px;
@@ -337,6 +337,9 @@ aside header button[aria-pressed="true"] {
 .tracks[data-multi="true"] .row[aria-pressed="true"] {
   background: var(--tint);
 }
+.tracks:not([data-multi="true"]) .row[aria-pressed="true"]:hover {
+  background-color: transparent;
+}
 .row > small {
   align-self: flex-start;
   line-height: 23px;
@@ -352,10 +355,14 @@ aside header button[aria-pressed="true"] {
 }
 .highlight {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 9px;
+  right: 9px;
+  height: 70px;
   background: var(--active);
-  z-index: -1;
-  border-radius: inherit;
+  z-index: 0;
+  border-radius: 11px;
+  pointer-events: none;
 }
 .art {
   display: grid;
