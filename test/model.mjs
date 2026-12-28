@@ -33,7 +33,70 @@ test("display fallback never becomes a tag without an edit", () => {
   });
 });
 
-import { clock, lyricRows, markLine } from "../ui/lrc.ts";
+import {
+  clock,
+  lyricRows,
+  markLine,
+  lrcRoles,
+  mergeLrcRows,
+  rememberLrcRoles,
+} from "../ui/lrc.ts";
+
+test("same-time roles use script and phonetic evidence, preserving parallel voices", () => {
+  const classify = (...rows) =>
+    lrcRoles(rows.map((s) => "[00:01]" + s).join("\n"));
+  assert.deepEqual(classify("きみ", "你", "kimi wa", "ぼく"), [
+    "original",
+    "translation",
+    "roman",
+    "original",
+  ]);
+  assert.deepEqual(classify("你好", "nǐ hǎo", "hello"), [
+    "original",
+    "roman",
+    "translation",
+  ]);
+  assert.deepEqual(classify("测试", "ce4 shi4"), ["original", "roman"]);
+  assert.deepEqual(classify("우리", "uri"), ["original", "roman"]);
+  assert.deepEqual(classify("かな", "English text"), [
+    "original",
+    "translation",
+  ]);
+  assert.deepEqual(classify("甲", "<00:01.0>か<00:01.5>な", "<00:01.0>B"), [
+    "translation",
+    "original",
+    "original",
+  ]);
+  assert.deepEqual(lrcRoles("[00:01.1]A\n[00:01.100]甲\n[00:01.101]乙"), [
+    "original",
+    "translation",
+    "original",
+  ]);
+});
+
+test("explicit roles survive LRC rendering and take precedence over script guesses", () => {
+  const value = "[00:01.000]甲\n[00:01.000]jia";
+  const rows = ["甲", "jia"].map((text) => ({
+    words: [{ start: 1000, end: null, text }],
+    translation: "",
+    roman: "",
+  }));
+  assert.equal(mergeLrcRows(value, rows)[0].translation, "jia");
+  rememberLrcRoles(value, [{ translation: "", roman: "jia" }]);
+  assert.deepEqual(lrcRoles(value), ["original", "roman"]);
+  assert.deepEqual(mergeLrcRows(value, rows), [{ ...rows[0], roman: "jia" }]);
+  assert.deepEqual(lrcRoles(value + " "), ["original", "translation"]);
+  const unsorted = "[00:02.000]A\n" + value;
+  rememberLrcRoles(unsorted, [
+    { translation: "", roman: "" },
+    { translation: "", roman: "jia" },
+  ]);
+  const later = { ...rows[0], words: [{ start: 2000, end: null, text: "A" }] };
+  assert.deepEqual(mergeLrcRows(unsorted, [...rows, later]), [
+    { ...rows[0], roman: "jia" },
+    later,
+  ]);
+});
 
 test("LRC cues round across minute boundaries and preserve metadata and repeated tags", () => {
   assert.equal(clock(59.999), "01:00.00");
@@ -260,4 +323,349 @@ test("missing cover filter and fill-missing selection share coverState semantics
   assert.equal(merged[1], updated);
   assert.equal(merged[2], pending);
   assert.equal(merged[3], missing);
+});
+
+import {
+  ConcurrencyLimiter,
+  LruCache,
+  compareQuality,
+  compareRankedCandidates,
+  evaluateLyricsQuality,
+  evaluateParsedLyricsQuality,
+  runWithConcurrency,
+  scoreCandidate,
+  splitArtists,
+  versionTokens,
+} from "../ui/matching.ts";
+import { mergeEnrichedSelection } from "../ui/model.ts";
+
+test("matching engine handles multi-artist, version conflicts, ISRC and recording IDs", () => {
+  assert.deepEqual(splitArtists("Alpha / Beta feat. Gamma & Alpha"), [
+    "Alpha",
+    "Beta",
+    "Gamma",
+  ]);
+  assert.deepEqual(
+    [...versionTokens("Demo Song (Live 现场版) [Remix]")].sort(),
+    ["demo", "live", "remix"],
+  );
+
+  const query = {
+    title: "Starlight",
+    artists: ["Alpha", "Beta"],
+    album: "Night Sky",
+    durationMs: 210_000,
+    externalIds: { isrc: "USABC2400001", ncmMusicId: "1001" },
+  };
+
+  const exact = scoreCandidate(query, {
+    id: "1001",
+    source: "网易云音乐",
+    fields: { title: "Starlight", artist: "Alpha / Beta", album: "Night Sky" },
+    seconds: 210,
+    externalIds: { isrc: "USABC2400001", ncmMusicId: "1001" },
+  });
+  assert.equal(exact.sameRecording, true);
+  assert.equal(exact.passesAutomaticGate, true);
+  assert.equal(exact.confidence, "exact");
+
+  // Live version conflicts with studio recording even with identical duration
+  const live = scoreCandidate(query, {
+    id: "2002",
+    source: "QQ音乐",
+    fields: {
+      title: "Starlight (Live)",
+      artist: "Alpha / Beta",
+      album: "Night Sky",
+    },
+    seconds: 210,
+  });
+  assert.equal(live.versionConflict, true);
+  assert.equal(live.passesAutomaticGate, false);
+  assert.equal(live.confidence, "conflict");
+
+  // Multi-artist conflict rejects mismatched duet collaborator
+  const wrongCollab = scoreCandidate(query, {
+    id: "3003",
+    source: "QQ音乐",
+    fields: { title: "Starlight", artist: "Alpha / Other", album: "Night Sky" },
+    seconds: 210,
+  });
+  assert.equal(wrongCollab.artistConflict, true);
+  assert.equal(wrongCollab.passesAutomaticGate, false);
+
+  const alias = scoreCandidate(query, {
+    id: "1", source: "MusicBrainz", seconds: 210,
+    fields: { title: "星光 (又名 Starlight)", artist: "甲 (aka Alpha) / Beta" },
+  });
+  assert.equal(alias.confidence, "high");
+  const unrelated = scoreCandidate(query, {
+    id: "8", source: "MusicBrainz", seconds: 210,
+    fields: { title: "Starlight", artist: "Other", album: "Night Sky" },
+    externalIds: query.externalIds,
+  });
+  assert.equal(unrelated.sameRecording, false);
+  assert.equal(unrelated.passesAutomaticGate, false);
+  assert.equal(versionTokens("Starlight (Official Video)").size, 0);
+  const sharedAlbum = scoreCandidate({...query, externalIds: { albumId: "7" }}, {
+    id: "7", source: "MusicBrainz", seconds: 210,
+    fields: {title: "Starlight"}, externalIds: {albumId: "7"},
+  });
+  assert.equal(sharedAlbum.sameRecording, false);
+
+  // ISRC conflict hard-rejects even if title/artist match
+  const wrongIsrc = scoreCandidate(query, {
+    id: "4004",
+    source: "Unison",
+    fields: { title: "Starlight", artist: "Alpha / Beta", album: "Night Sky" },
+    seconds: 210,
+    externalIds: { isrc: "USXYZ2499999" },
+  });
+  assert.equal(wrongIsrc.isrcConflict, true);
+  assert.equal(wrongIsrc.passesAutomaticGate, false);
+});
+
+test("lyrics quality evaluation handles single-quoted and namespaced TTML consistently with parsed documents", () => {
+  const singleQuotedNamespacedTtml = `<?xml version='1.0' encoding='UTF-8'?>
+  <tt:tt xmlns:tt='http://www.w3.org/ns/ttml' xmlns:ttm='http://www.w3.org/ns/ttml#metadata'>
+    <tt:body><tt:div>
+      <tt:p begin='00:01.000' end='00:04.000'><tt:span begin='00:01.000' end='00:02.500'>One </tt:span><tt:span begin='00:02.500' end='00:04.000'>two</tt:span><tt:span ttm:role='x-translation'>一二</tt:span></tt:p>
+      <tt:p begin='00:05.000' end='00:08.000'><tt:span begin='00:05.000' end='00:06.500'>Three </tt:span><tt:span begin='00:06.500' end='00:08.000'>four</tt:span><tt:span ttm:role='x-translation'>三四</tt:span></tt:p>
+      <tt:p begin='00:10.000' end='00:14.000'><tt:span begin='00:10.000' end='00:12.000'>Five </tt:span><tt:span begin='00:12.000' end='00:14.000'>six</tt:span><tt:span ttm:role='x-translation'>五六</tt:span></tt:p>
+      <tt:p begin='00:15.000' end='00:20.000'><tt:span begin='00:15.000' end='00:17.500'>Seven </tt:span><tt:span begin='00:17.500' end='00:20.000'>eight</tt:span><tt:span ttm:role='x-translation'>七八</tt:span></tt:p>
+    </tt:div></tt:body>
+  </tt:tt>`;
+  const fromRaw = evaluateLyricsQuality(singleQuotedNamespacedTtml, 30_000);
+  const fromParsed = evaluateParsedLyricsQuality(
+    {
+      format: "TTML",
+      lines: [
+        {
+          words: [
+            { text: "One ", start: 1000, end: 2500 },
+            { text: "two", start: 2500, end: 4000 },
+          ],
+          translation: "一二",
+          roman: "",
+          duet: false,
+          bg: false,
+        },
+        {
+          words: [
+            { text: "Three ", start: 5000, end: 6500 },
+            { text: "four", start: 6500, end: 8000 },
+          ],
+          translation: "三四",
+          roman: "",
+          duet: false,
+          bg: false,
+        },
+        {
+          words: [
+            { text: "Five ", start: 10000, end: 12000 },
+            { text: "six", start: 12000, end: 14000 },
+          ],
+          translation: "五六",
+          roman: "",
+          duet: false,
+          bg: false,
+        },
+        {
+          words: [
+            { text: "Seven ", start: 15000, end: 17500 },
+            { text: "eight", start: 17500, end: 20000 },
+          ],
+          translation: "七八",
+          roman: "",
+          duet: false,
+          bg: false,
+        },
+      ],
+    },
+    30_000,
+  );
+  assert.deepEqual(fromRaw, fromParsed);
+  assert.equal(fromRaw.granularity, "word");
+  assert.equal(fromRaw.hasTranslation, true);
+  assert.equal(fromRaw.timelineHealthy, true);
+});
+
+test("lyrics quality evaluation distinguishes verified content, timing anomalies and preserves strict transitivity", () => {
+  const wordTtml = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+    <p begin="00:01.000" end="00:04.000"><span begin="00:01.000" end="00:02.500">One </span><span begin="00:02.500" end="00:04.000">two</span><span ttm:role="x-translation">一二</span></p>
+    <p begin="00:05.000" end="00:08.000"><span begin="00:05.000" end="00:06.500">Three </span><span begin="00:06.500" end="00:08.000">four</span><span ttm:role="x-translation">三四</span></p>
+    <p begin="00:10.000" end="00:14.000"><span begin="00:10.000" end="00:12.000">Five </span><span begin="00:12.000" end="00:14.000">six</span><span ttm:role="x-translation">五六</span></p>
+    <p begin="00:15.000" end="00:20.000"><span begin="00:15.000" end="00:17.500">Seven </span><span begin="00:17.500" end="00:20.000">eight</span><span ttm:role="x-translation">七八</span></p>
+  </div></body></tt>`;
+  const lineLrc =
+    "[00:01.00]One two\n[00:05.00]Three four\n[00:10.00]Five six\n[00:15.00]Seven eight";
+  const brokenLrc = "[00:10.00]Late\n[00:02.00]Out of order\n[05:00.00]Overrun";
+  const instrumental = "[00:00.00]纯音乐，请欣赏";
+
+  assert.equal(evaluateLyricsQuality("[0,100]A(0,0)B(0,0)").granularity, "line");
+  assert.equal(evaluateLyricsQuality("[0,100]A(0,50)B(50,50)\nUntimed").granularity, "line");
+  const pWord = evaluateLyricsQuality(wordTtml, 30_000);
+  const pLine = evaluateLyricsQuality(lineLrc, 30_000);
+  const pBroken = evaluateLyricsQuality(brokenLrc, 30_000);
+  const pInst = evaluateLyricsQuality(instrumental, 30_000);
+
+  assert.equal(pWord.granularity, "word");
+  assert.equal(pWord.hasTranslation, true);
+  assert.equal(pWord.timelineHealthy, true);
+  assert.equal(pLine.granularity, "line");
+  assert.equal(pBroken.timelineHealthy, false);
+  assert.equal(pInst.isInstrumental, true);
+  assert.equal(pInst.hasRealLyrics, false);
+  assert.ok(compareQuality(pWord, pLine) > 0);
+  assert.ok(compareQuality(pLine, pBroken) > 0);
+
+  // Recording match gate outranks a version-conflicting word-synced candidate
+  const query = { title: "Song", artists: ["Singer"], album: "LP", durationMs: 30_000 };
+  const studioMatch = scoreCandidate(query, {
+    id: "1",
+    source: "LRCLIB",
+    fields: { title: "Song", artist: "Singer", album: "LP" },
+    seconds: 30,
+  });
+  const liveMatch = scoreCandidate(query, {
+    id: "2",
+    source: "AMLL",
+    fields: { title: "Song (Live)", artist: "Singer", album: "LP" },
+    seconds: 30,
+  });
+  const ranked = [
+    { source: "AMLL", match: liveMatch, verifiedQuality: pWord },
+    { source: "LRCLIB", match: studioMatch, verifiedQuality: pLine },
+  ].sort(compareRankedCandidates);
+  assert.equal(ranked[0].source, "LRCLIB");
+
+  // Strict transitivity across all 6 permutations of mixed verified/unverified candidates
+  const mk = (id, score, verifiedQuality) => ({
+    id,
+    source: "LRCLIB",
+    match: { ...studioMatch, score },
+    verifiedQuality,
+  });
+  const itemA = mk("A", 0.9, pLine);
+  const itemB = mk("B", 0.85, undefined);
+  const itemC = mk("C", 0.8, pWord);
+  const perms = [
+    [itemA, itemB, itemC],
+    [itemA, itemC, itemB],
+    [itemB, itemA, itemC],
+    [itemB, itemC, itemA],
+    [itemC, itemA, itemB],
+    [itemC, itemB, itemA],
+  ];
+  for (const perm of perms) {
+    const order = [...perm].sort(compareRankedCandidates).map((x) => x.id);
+    assert.deepEqual(order, ["A", "B", "C"]);
+  }
+});
+
+test("async enrichment respects missing-only switch, coverState and manual toggles", () => {
+  const draft = {
+    fields: { title: "Song", composer: "Existing Composer", genre: "Rock" },
+    cover: "",
+    coverState: "unreadable",
+  };
+  const base = {
+    fields: { title: "Song", artist: "Singer" },
+    image: "",
+  };
+  const enriched = {
+    fields: {
+      title: "Song",
+      artist: "Singer",
+      composer: "Online Composer",
+      genre: "Pop",
+      lyricist: "Online Lyricist",
+    },
+    image: "https://coverartarchive.org/release/12345678-1234-1234-1234-1234567890ab/front-500",
+  };
+  // User clicked "只补缺失" while enrichment was in-flight: currentSelected = ["artist"]
+  const missingResult = mergeEnrichedSelection(
+    draft,
+    base,
+    enriched,
+    ["artist"],
+    true,
+    new Set(),
+  );
+  // Only missing field "lyricist" is added; existing composer/genre and unreadable cover are NOT auto-selected!
+  assert.deepEqual(missingResult.sort(), ["artist", "lyricist"]);
+
+  // If user manually unchecked lyricist before arrival (or toggled cover), respect manual toggle
+  const manualResult = mergeEnrichedSelection(
+    { ...draft, coverState: "none" },
+    base,
+    enriched,
+    ["artist"],
+    true,
+    new Set(["lyricist", "cover"]),
+  );
+  assert.deepEqual(manualResult, ["artist"]);
+});
+
+test("ConcurrencyLimiter enforces true in-flight bound across timeouts and overlapping batches", async () => {
+  const cache = new LruCache(2);
+  cache.set("a", 1);
+  cache.set("b", 2);
+  assert.equal(cache.get("a"), 1);
+  cache.set("c", 3);
+  assert.equal(cache.get("b"), undefined);
+  assert.equal(cache.get("a"), 1);
+
+  const limiter = new ConcurrencyLimiter(2);
+  let active = 0;
+  let maxActive = 0;
+  const started = [];
+  const timedOut = [];
+  let batch1Cancelled = false;
+
+  const batch1 = runWithConcurrency(
+    ["b1-slow1", "b1-slow2", "b1-queued"],
+    limiter,
+    25,
+    async (item) => {
+      started.push(item);
+      active++;
+      maxActive = Math.max(maxActive, active);
+      try {
+        await new Promise((r) => setTimeout(r, 90));
+      } finally {
+        active--;
+      }
+    },
+    () => batch1Cancelled,
+    (item) => timedOut.push(item),
+  );
+
+  // Wait for batch1's 2 slow items to time out in UI while still holding real slots,
+  // then cancel batch1 and immediately start batch2 on the SAME shared limiter.
+  await new Promise((r) => setTimeout(r, 40));
+  batch1Cancelled = true;
+
+  const batch2 = runWithConcurrency(
+    ["b2-1", "b2-2", "b2-3"],
+    limiter,
+    200,
+    async (item) => {
+      started.push(item);
+      active++;
+      maxActive = Math.max(maxActive, active);
+      try {
+        await new Promise((r) => setTimeout(r, 20));
+      } finally {
+        active--;
+      }
+    },
+    () => false,
+  );
+
+  await Promise.all([batch1, batch2]);
+  assert.ok(maxActive <= 2, `expected real in-flight <= 2, got ${maxActive}`);
+  assert.deepEqual(timedOut.sort(), ["b1-slow1", "b1-slow2"]);
+  assert.equal(started.includes("b1-queued"), false);
+  assert.equal(limiter.activeCount, 0);
 });

@@ -20,6 +20,7 @@ export type CoverState = "none" | "ready" | "unreadable" | "pending";
 export type Track = {
   path: string;
   stamp: string;
+  externalIds?: Record<string, string>;
   fields: Fields;
   cover: string;
   coverState?: CoverState;
@@ -48,6 +49,13 @@ export type Candidate = {
   fields: Fields;
   image: string;
   seconds: number;
+  externalIds?: Record<string, string>;
+  context?: Record<string, string>;
+  qualityHint?: string;
+};
+export type EnrichedCandidate = {
+  candidate: Candidate;
+  notice?: string;
 };
 // Borrow artwork only for display. Never change the source candidate used for tag writes.
 export function previewCovers(rows: Candidate[]) {
@@ -106,8 +114,10 @@ export const api = {
     await invoke<void>("allow_preview", { path });
     return convertFileSrc(path);
   },
-  lyrics: (id: string, source: string) =>
-    invoke<string>("fetch_lyrics", { id, source }),
+  lyrics: (id: string, source: string, context?: Record<string, string>) =>
+    invoke<string>("fetch_lyrics", { id, source, context: context ?? null }),
+  enrich: (candidate: Candidate, source: string) =>
+    invoke<EnrichedCandidate>("enrich_candidate", { candidate, source }),
   cover: (url: string) => invoke<string>("fetch_cover", { url }),
   pick: (image: boolean) => invoke<string | null>("import_file", { image }),
   export: (image: boolean, value: string, format?: string) =>
@@ -138,6 +148,26 @@ export function pickCandidateFields(
     ),
     ...(candidate.image && (!missing || !hasCover(draft)) ? ["cover"] : []),
   ];
+}
+export function mergeEnrichedSelection(
+  draft: Pick<Track, "fields" | "cover" | "coverState">,
+  base: Pick<Candidate, "fields" | "image">,
+  enriched: Pick<Candidate, "fields" | "image">,
+  currentSelected: string[],
+  missing: boolean,
+  manuallyToggled: ReadonlySet<string>,
+) {
+  const eligible = new Set(pickCandidateFields(draft, enriched, missing));
+  const next = new Set(currentSelected);
+  for (const k of eligible) {
+    if (manuallyToggled.has(k)) continue;
+    const isNew =
+      k === "cover"
+        ? !base.image && Boolean(enriched.image)
+        : !base.fields[k] && Boolean(enriched.fields[k]);
+    if (isNew) next.add(k);
+  }
+  return [...next];
 }
 export function mergeTracks(tracks: Track[], updated: Track[]) {
   if (!updated.length) return tracks;
