@@ -1,13 +1,6 @@
 import { TransitionItem } from "./parts";
 import { WindowControls } from "./WindowControls";
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useReducer,
-  useState,
-  useRef,
-} from "react";
+import { useCallback, useEffect, useReducer, useState, useRef } from "react";
 import {
   ArrowLeft,
   Check,
@@ -21,7 +14,7 @@ import {
   Download,
   AudioLines,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence } from "motion/react";
 import { text as tr, message } from "./locale";
 import { title, type Track } from "./model";
 import { parseLyrics, renderLyrics, type Metadata, type Cue } from "./lyrics";
@@ -36,7 +29,7 @@ import {
   splitLines,
   type Score,
 } from "./score";
-import { clock } from "./lrc";
+import { TimingGrid } from "./TimingGrid";
 import { Lookup } from "./Lookup";
 import { ScoreHistory } from "./ScoreHistory";
 import { CueTools } from "./CueTools";
@@ -47,9 +40,6 @@ import { Transport } from "./Transport";
 import "./studio.css";
 
 const blank: Score = { lines: [], line: 0, word: 0 };
-const showTime = (value: number | null) =>
-  value == null ? "—" : clock(value / 1000);
-
 export function Studio({
   track,
   back,
@@ -90,7 +80,7 @@ export function Studio({
   const lastMarked = useRef<{ line: number; word: number } | undefined>(
     undefined,
   );
-  const active = useRef<HTMLButtonElement>(null);
+  const [annotations, showAnnotations] = useState(false);
   function edit(score: Score) {
     lastMarked.current = undefined;
     report("");
@@ -108,14 +98,6 @@ export function Studio({
     lastMarked.current = undefined;
     dispatch({ type: "undo" });
   }
-  useEffect(() => {
-    active.current?.scrollIntoView({
-      block: "nearest",
-      behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
-    });
-  }, [line, word, lines]);
   async function read(text: string, first = false, autoSplit = true) {
     if (!text.trim()) {
       if (!first) write("");
@@ -239,143 +221,125 @@ export function Studio({
         </button>
         <WindowControls />
       </header>
-      <div className="score-grid grow">
-        <section className="column cue-list">
+      {cue ? (
+        <>
+          <section className="score-tools">
+            <div className="tool-group">
+              <div className="line">
+                <button
+                  disabled={busy || !cue}
+                  data-tip={tr("仅拆分尚未分词的行")}
+                  onClick={() => {
+                    const next = splitLines(lines);
+                    if (next.some((c, i) => c !== lines[i]))
+                      edit({ ...now, lines: next });
+                  }}
+                >
+                  {tr("全曲分词")}
+                </button>
+                <button
+                  aria-label={tr("搜索歌词")}
+                  disabled={busy}
+                  onClick={() => lookup(true)}
+                >
+                  <Search />
+                </button>
+                <button disabled={busy} onClick={() => write("")}>
+                  {tr("导入文本")}
+                </button>
+                <button onClick={insert} aria-label={tr("插入一行")}>
+                  <Plus />
+                </button>
+              </div>
+              <div className="line">
+                <small className="grow">{tr("整体偏移")}</small>
+                {[-50, 50].map((n) => (
+                  <button
+                    key={n}
+                    disabled={!cue}
+                    onClick={() => edit(shift(now, n))}
+                  >
+                    {n > 0 ? "+" : ""}
+                    {n} ms
+                  </button>
+                ))}
+              </div>
+            </div>
+            <CueTools score={now} edit={edit}>
+              <div className="line voice-tools">
+                <button
+                  aria-pressed={cue.duet}
+                  onClick={() => patch({ duet: !cue.duet })}
+                >
+                  {tr("对唱")}
+                </button>
+                <button
+                  aria-pressed={cue.bg}
+                  onClick={() => patch({ bg: !cue.bg })}
+                >
+                  {tr("背景人声")}
+                </button>
+                <button onClick={remove} aria-label={tr("移除本行")}>
+                  <Trash2 />
+                </button>
+
+                <button
+                  aria-expanded={annotations}
+                  onClick={() => showAnnotations(!annotations)}
+                >
+                  {tr("翻译")} / {tr("音译")}
+                </button>
+              </div>
+            </CueTools>
+          </section>
+          <AnimatePresence>
+            {annotations && (
+              <TransitionItem variant="panel" key="annotations">
+                <div className="fields secondary">
+                  <label>
+                    {tr("翻译")}
+                    <textarea
+                      rows={1}
+                      value={cue.translation}
+                      onChange={(e) => patch({ translation: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    {tr("音译")}
+                    <textarea
+                      rows={1}
+                      value={cue.roman}
+                      onChange={(e) => patch({ roman: e.target.value })}
+                    />
+                  </label>
+                </div>
+              </TransitionItem>
+            )}
+          </AnimatePresence>
+          <TimingGrid score={now} select={select} seek={seek} />
+        </>
+      ) : (
+        <TransitionItem
+          key="empty"
+          className="empty-score grow"
+          variant="panel"
+        >
+          <AudioLines />
+          <h2>{tr("制作歌词")}</h2>
           <div className="line">
-            <b className="grow">
-              {tr("歌词文本")} · {lines.length}
-            </b>
-            <button
-              disabled={busy || !cue}
-              data-tip={tr("仅拆分尚未分词的行")}
-              onClick={() => {
-                const next = splitLines(lines);
-                if (next.some((c, i) => c !== lines[i]))
-                  edit({ ...now, lines: next });
-              }}
-            >
-              {tr("全曲分词")}
-            </button>
-            <button
-              aria-label={tr("搜索歌词")}
-              disabled={busy}
-              onClick={() => lookup(true)}
-            >
-              <Search />
-            </button>
-            <button disabled={busy} onClick={() => write("")}>
+            <button className="primary" onClick={() => write("")}>
               {tr("导入文本")}
             </button>
-            <button onClick={insert} aria-label={tr("插入一行")}>
+            <button disabled={busy} onClick={() => lookup(true)}>
+              {tr("搜索歌词")}
+            </button>
+            <button className="pale" onClick={insert}>
               <Plus />
+              {tr("插入一行")}
             </button>
           </div>
-          <motion.div layoutScroll className="scroll cue-scroll">
-            <AnimatePresence mode="popLayout">
-              {lines.map((c, i) => (
-                <TransitionItem key={c.rowId} position={i}>
-                  <CueRow
-                    cue={c}
-                    index={i}
-                    word={i === line ? word : -1}
-                    active={active}
-                    select={select}
-                    seek={seek}
-                  />
-                </TransitionItem>
-              ))}
-            </AnimatePresence>
-          </motion.div>
-          <div className="line offset">
-            <small className="grow">{tr("整体偏移")}</small>
-            {[-50, 50].map((n) => (
-              <button
-                key={n}
-                disabled={!cue}
-                onClick={() => edit(shift(now, n))}
-              >
-                {n > 0 ? "+" : ""}
-                {n} ms
-              </button>
-            ))}
-          </div>
-        </section>
-        <section className="column workbench">
-          <div className="scroll inspector">
-            <AnimatePresence mode="popLayout">
-              {cue ? (
-                <TransitionItem
-                  className="cue-editor"
-                  key={cue.rowId}
-                  variant="panel"
-                >
-                  <div className="line">
-                    <small className="grow">
-                      {line + 1} / {lines.length} · {word + 1} /{" "}
-                      {cue.words.length}
-                    </small>
-                    <button
-                      aria-pressed={cue.duet}
-                      onClick={() => patch({ duet: !cue.duet })}
-                    >
-                      {tr("对唱")}
-                    </button>
-                    <button
-                      aria-pressed={cue.bg}
-                      onClick={() => patch({ bg: !cue.bg })}
-                    >
-                      {tr("背景人声")}
-                    </button>
-                    <button onClick={remove} aria-label={tr("移除本行")}>
-                      <Trash2 />
-                    </button>
-                  </div>
-                  <CueTools score={now} edit={edit} />
-                  <div className="fields secondary">
-                    <label>
-                      {tr("翻译")}
-                      <textarea
-                        rows={1}
-                        value={cue.translation}
-                        onChange={(e) => patch({ translation: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      {tr("音译")}
-                      <textarea
-                        rows={1}
-                        value={cue.roman}
-                        onChange={(e) => patch({ roman: e.target.value })}
-                      />
-                    </label>
-                  </div>
-                </TransitionItem>
-              ) : (
-                <TransitionItem
-                  key="empty"
-                  className="empty-score"
-                  variant="panel"
-                >
-                  <AudioLines />
-                  <h2>{tr("制作歌词")}</h2>
-                  <div className="line">
-                    <button className="primary" onClick={() => write("")}>
-                      {tr("导入文本")}
-                    </button>
-                    <button disabled={busy} onClick={() => lookup(true)}>
-                      {tr("搜索歌词")}
-                    </button>
-                    <button className="pale" onClick={insert}>
-                      <Plus />
-                      {tr("插入一行")}
-                    </button>
-                  </div>
-                </TransitionItem>
-              )}
-            </AnimatePresence>
-          </div>
-        </section>
-      </div>
+        </TransitionItem>
+      )}
       <div className="line status-strip">
         {error ? (
           <button className="error" onClick={() => report("")}>
@@ -474,60 +438,3 @@ export function Studio({
     </section>
   );
 }
-
-// Only the previous and next active rows need to redraw when timing advances.
-const CueRow = memo(function CueRow({
-  cue: c,
-  index: i,
-  word,
-  active,
-  select,
-  seek,
-}: {
-  cue: Cue;
-  index: number;
-  word: number;
-  active: React.RefObject<HTMLButtonElement | null>;
-  select: (line: number, word?: number) => void;
-  seek: (jump: { ms: number }) => void;
-}) {
-  return (
-    <div className="cue-row" aria-current={word >= 0}>
-      <button
-        className="cue-index"
-        onClick={() => select(i)}
-        onDoubleClick={() => {
-          const ms = c.words[0].start;
-          if (ms != null) seek({ ms });
-        }}
-      >
-        {i + 1}
-        <small>{showTime(c.words[0].start)}</small>
-        {c.bg && <small>BG</small>}
-        {c.duet && <small>V2</small>}
-      </button>
-      <div>
-        <div className="tokens">
-          {c.words.map((w, j) => {
-            const selected = j === word;
-            return (
-              <button
-                key={j}
-                ref={selected ? active : null}
-                aria-pressed={selected}
-                data-timed={w.start != null}
-                data-tip={showTime(w.start)}
-                onClick={() => select(i, j)}
-                onDoubleClick={() => w.start != null && seek({ ms: w.start })}
-              >
-                {w.rest ? tr("空拍") : w.text || tr("未填写")}
-              </button>
-            );
-          })}
-        </div>
-        {c.translation && <small>{c.translation}</small>}
-        {c.roman && <small>{c.roman}</small>}
-      </div>
-    </div>
-  );
-});

@@ -270,6 +270,7 @@ const english: Record<string, string> = {
     "Select a line. Each cue advances to the next.",
   开始打点: "Start timing",
   编辑文本: "Edit text",
+  歌词速览: "Outline",
   歌词文本: "Lyric text",
   "输入或粘贴歌词，每行一句": "Type or paste one line per cue",
   撤销打点: "Undo cue",

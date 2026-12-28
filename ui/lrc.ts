@@ -159,6 +159,17 @@ export function mergeLrcRows<
   return result.filter((_, index) => parents[index] === undefined);
 }
 
+export function timingClock(ms: number) {
+  const ticks = Math.round(ms);
+  return (
+    pad(Math.floor(ticks / 60000)) +
+    ":" +
+    pad(Math.floor(ticks / 1000) % 60) +
+    "." +
+    String(ticks % 1000).padStart(3, "0")
+  );
+}
+
 export function clock(seconds: number) {
   const ticks = Math.round(seconds * 100);
   return (

@@ -1,11 +1,18 @@
 import { TransitionItem } from "./parts";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause, Repeat, SkipBack, SkipForward } from "lucide-react";
+import {
+  AudioLines,
+  Play,
+  Pause,
+  Repeat,
+  SkipBack,
+  SkipForward,
+} from "lucide-react";
 import { text as tr, message } from "./locale";
 import { api, type Track } from "./model";
 import type { Cue } from "./lyrics";
-import { clock } from "./lrc";
+import { timingClock } from "./lrc";
 import { chord, keyName, type Bindings } from "./StudioOptions";
 import { Timeline } from "./Timeline";
 
@@ -37,6 +44,7 @@ export function Transport({
   jump?: { ms: number };
 }) {
   const ref = useRef<HTMLAudioElement>(null);
+  const [waveform, showWaveform] = useState<boolean>();
   const [url, load] = useState("");
   const [playing, play] = useState(false);
   const [time, set] = useState(0);
@@ -148,18 +156,29 @@ export function Transport({
         onPause={() => play(false)}
         onError={failed}
       />
-      <PlaybackPreview lines={lines} time={time} />
-      <Timeline
-        url={track.size < 128 * 1024 * 1024 ? url : ""}
-        length={length}
-        time={time}
-        seek={seek}
-        cue={cue}
-        word={word}
-        adjust={adjust}
-      />
+      {waveform !== undefined && (
+        <div hidden={!waveform}>
+          <PlaybackPreview lines={lines} time={time} />
+          <Timeline
+            url={track.size < 128 * 1024 * 1024 ? url : ""}
+            length={length}
+            time={time}
+            seek={seek}
+            cue={cue}
+            word={word}
+            adjust={adjust}
+          />
+        </div>
+      )}
       <div className="line scrub">
-        <strong>{clock(time / 1000)}</strong>
+        <button
+          aria-label={tr("波形")}
+          aria-expanded={!!waveform}
+          onClick={() => showWaveform(!waveform)}
+        >
+          <AudioLines />
+        </button>
+        <strong>{timingClock(time)}</strong>
         <input
           className="grow"
           type="range"
@@ -170,7 +189,7 @@ export function Transport({
           value={time}
           onChange={(e) => seek(e.target.valueAsNumber)}
         />
-        <small>{clock(length / 1000)}</small>
+        <small>{timingClock(length)}</small>
         <label>
           {tr("打点补偿")}{" "}
           <input
