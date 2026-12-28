@@ -76,6 +76,12 @@ impl Store {
         }
         let key = hash.finalize().to_vec();
         let tx = self.db.transaction()?;
+        // An expired snapshot must not prevent a newly authorized job.
+        tx.execute(
+            "UPDATE jobs SET fingerprint=NULL WHERE fingerprint=? AND EXISTS(
+                SELECT 1 FROM items WHERE job=jobs.id AND state='expired')",
+            [&key],
+        )?;
         if let Some(id) = tx
             .query_row("SELECT id FROM jobs WHERE fingerprint=?", [&key], |r| {
                 r.get(0)

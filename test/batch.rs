@@ -44,6 +44,30 @@ fn restart_and_late_results() -> anyhow::Result<()> {
     assert!(s.job(id).is_err());
     Ok(())
 }
+#[test]
+fn expired_snapshot_can_be_recreated() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let mut db = Store::open(dir.path())?;
+    let old = db.create(options(), songs(2))?;
+    db.control(old, Action::Start)?;
+    let first = db.claim()?.unwrap();
+    db.finish(&first, Outcome::Review, json!({"album": "a"}), 0)?;
+    let second = db.claim()?.unwrap();
+    db.finish(&second, Outcome::Expired, json!({}), 0)?;
+    let next = db.create(options(), songs(2))?;
+    assert_ne!(next, old);
+    assert_eq!(db.create(options(), songs(2))?, next);
+    assert_eq!(db.job(old)?.counts["expired"], 1);
+    assert_eq!(db.job(next)?.counts["pending"], 2);
+    db.control(next, Action::Start)?;
+    let c = db.claim()?.unwrap();
+    db.finish(&c, Outcome::Review, json!({"album": "b"}), 0)?;
+    db.expire(next, c.item)?;
+    assert_ne!(db.create(options(), songs(2))?, next);
+    assert_eq!(db.job(next)?.counts["expired"], 1);
+    Ok(())
+}
+
 use std::{
     sync::{
         Arc,
