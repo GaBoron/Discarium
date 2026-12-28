@@ -1,8 +1,9 @@
-use super::{Candidate, artists, json, number, song, text};
+use super::{Candidate, artists, decode, get, json, number, song, text};
+use crate::online::clean_number;
 use anyhow::{Context, Result, ensure};
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 const MOBILE: &str = "music.search.SearchCgiService.DoSearchForQQMusicMobile";
 
@@ -38,7 +39,13 @@ pub(super) fn parse(root: &Value) -> Result<Vec<Candidate>> {
                     .unwrap_or_default()
             };
             let clean = |s: String| s.replace("<em>", "").replace("</em>", "");
-            let id = field(&["/mid", "/songmid", "/id", "/songid"]);
+            let mid = field(&["/mid", "/songmid"]);
+            let music_id = field(&["/id", "/songid"]);
+            let id = if !mid.is_empty() {
+                mid.clone()
+            } else {
+                music_id.clone()
+            };
             if let Some(mut c) = song(
                 id.clone(),
                 clean(field(&["/title", "/name", "/songname"])),
@@ -52,8 +59,32 @@ pub(super) fn parse(root: &Value) -> Result<Vec<Candidate>> {
                 number(&v["interval"]),
             ) && seen.insert(id)
             {
-                let mid = field(&["/album/mid", "/albummid"]);
-                c.image = album_image(&mid);
+                if !mid.is_empty() {
+                    c.external_ids.insert("qqMusicMid".into(), mid);
+                }
+                if !music_id.is_empty() && music_id.bytes().all(|b| b.is_ascii_digit()) {
+                    c.external_ids.insert("qqMusicId".into(), music_id.clone());
+                    c.context.insert("musicId".into(), music_id);
+                }
+                let album_mid = field(&["/album/mid", "/albummid"]);
+                if !album_mid.is_empty() {
+                    c.context.insert("albumMid".into(), album_mid.clone());
+                    c.image = album_image(&album_mid);
+                }
+                let date = field(&["/time_public"]);
+                if !date.is_empty() {
+                    c.fields.insert("date".into(), date);
+                }
+                let track = clean_number(&field(&["/index_album"]));
+                if !track.is_empty() {
+                    c.fields.insert("track".into(), track);
+                }
+                if let Some(cd) = v["index_cd"].as_u64() {
+                    let disc = clean_number(&(cd + 1).to_string());
+                    if !disc.is_empty() {
+                        c.fields.insert("disc".into(), disc);
+                    }
+                }
                 results.push(c);
             }
         }
@@ -65,11 +96,11 @@ pub(super) fn parse(root: &Value) -> Result<Vec<Candidate>> {
     Ok(results)
 }
 
-fn album_image(mid: &str) -> String {
+pub(crate) fn album_image(mid: &str) -> String {
     if mid.is_empty() || !mid.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return String::new();
     }
-    format!("https://y.gtimg.cn/music/photo_new/T002R500x500M000{mid}.jpg")
+    format!("https://y.gtimg.cn/music/photo_new/T002R800x800M000{mid}.jpg")
 }
 
 // Smartbox suggestions omit album IDs. Resolve the short list in one optional request.
@@ -92,7 +123,17 @@ fn enrich_suggestions(http: &Client, songs: &mut [Candidate]) {
         if track["mid"].as_str() != song.id.as_deref() {
             continue;
         }
-        song.image = album_image(&text(&track["album"]["mid"]));
+        let album_mid = text(&track["album"]["mid"]);
+        if !album_mid.is_empty() {
+            song.context.insert("albumMid".into(), album_mid.clone());
+            song.image = album_image(&album_mid);
+        }
+        let music_id = text(&track["id"]);
+        if !music_id.is_empty() && music_id.bytes().all(|b| b.is_ascii_digit()) {
+            song.external_ids
+                .insert("qqMusicId".into(), music_id.clone());
+            song.context.insert("musicId".into(), music_id);
+        }
         song.fields
             .insert("album".into(), text(&track["album"]["name"]));
         song.seconds = number(&track["interval"]);
@@ -170,4 +211,132 @@ pub(super) fn search(http: &Client, query: &str) -> Result<Vec<Candidate>> {
         return Err(e);
     }
     Ok(vec![])
+}
+
+fn extract_xml_tag(raw: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let after_name = raw.match_indices(&open).find_map(|(index, _)| {
+        let rest = &raw[index + open.len()..];
+        rest.starts_with(|c: char| c == '>' || c.is_whitespace()).then_some(rest)
+    })?;
+    let raw = after_name.split_once('>')?.1;
+    let inner = raw.split_once(&close)?.0.trim();
+    let unwrapped = inner
+        .strip_prefix("<![CDATA[")
+        .and_then(|s| s.strip_suffix("]]>"))
+        .unwrap_or(inner)
+        .trim();
+    if unwrapped.is_empty() {
+        None
+    } else {
+        Some(unwrapped.to_owned())
+    }
+}
+
+fn decode_qrc_track(payload: &str) -> Option<Vec<crate::lyrics::Line>> {
+    let trimmed = payload.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let decoded = if trimmed.len() >= 16
+        && trimmed.len() % 2 == 0
+        && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        crate::codecs::decode_qrc_hex(trimmed).ok()?
+    } else {
+        trimmed.to_owned()
+    };
+    crate::codecs::parse_qrc(&decoded).ok()
+}
+
+pub fn parse_qrc_xml(raw: &str) -> Result<String> {
+    let content = extract_xml_tag(raw, "content").context("暂无可用歌词，请选择其他版本")?;
+    let mut orig = decode_qrc_track(&content).context("QRC 解析失败")?;
+    ensure!(!orig.is_empty(), "暂无可用歌词，请选择其他版本");
+    ensure!(
+        !crate::codecs::is_instrumental_lines(&orig),
+        "这首歌是纯音乐"
+    );
+    let trans = extract_xml_tag(raw, "contentts").and_then(|s| decode_qrc_track(&s));
+    let roma = extract_xml_tag(raw, "contentroma").and_then(|s| decode_qrc_track(&s));
+    crate::codecs::merge_secondary_tracks(&mut orig, trans.as_deref(), roma.as_deref());
+    crate::codecs::render_lossless(&orig, &[])
+}
+
+pub(super) fn fetch_lyrics(
+    http: &Client,
+    id: &str,
+    context: Option<&BTreeMap<String, String>>,
+) -> Result<String> {
+    let music_id = context
+        .and_then(|c| c.get("musicId"))
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+        .map(String::as_str)
+        .or_else(|| {
+            if id.bytes().all(|b| b.is_ascii_digit()) {
+                Some(id)
+            } else {
+                None
+            }
+        });
+
+    if let Some(mid_num) = music_id
+        && let Ok(xml) = get(http
+            .get("https://c.y.qq.com/qqmusic/fcgi-bin/lyric_download.fcg")
+            .header("Referer", "https://y.qq.com/")
+            .query(&[
+                ("version", "15"),
+                ("miniversion", "82"),
+                ("lrctype", "4"),
+                ("musicid", mid_num),
+            ]))
+        && let Ok(rendered) = parse_qrc_xml(&xml)
+    {
+        return Ok(rendered);
+    }
+
+    let v = json(
+        http.get("https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg")
+            .header("Referer", "https://y.qq.com/")
+            .query(&[
+                (
+                    if id.bytes().all(|b| b.is_ascii_digit()) {
+                        "musicid"
+                    } else {
+                        "songmid"
+                    },
+                    id,
+                ),
+                ("format", "json"),
+                ("g_tk", "5381"),
+            ]),
+    )?;
+    parse_lrc_response(&v)
+}
+
+pub(crate) fn parse_lrc_response(v: &Value) -> Result<String> {
+    let original = decode(&text(&v["lyric"]))?;
+    ensure!(!original.trim().is_empty(), "暂无可用歌词，请选择其他版本");
+    let translated = decode(&text(&v["trans"])).unwrap_or_default();
+    if let Ok(doc) = crate::lyrics::parse(&original) {
+        ensure!(
+            !crate::codecs::is_instrumental_lines(&doc.lines),
+            "这首歌是纯音乐"
+        );
+        let mut lines = doc.lines;
+        let trans_lines = (!translated.trim().is_empty())
+            .then(|| crate::codecs::parse_auto(&translated).ok())
+            .flatten();
+        let roman = decode(&text(&v["roma"])).unwrap_or_default();
+        let roman_lines = crate::codecs::parse_auto(&roman).ok();
+        if crate::codecs::merge_secondary_tracks(
+            &mut lines,
+            trans_lines.as_deref(),
+            roman_lines.as_deref(),
+        ) {
+            return crate::codecs::render_lossless(&lines, &[]);
+        }
+    }
+    Ok(original)
 }

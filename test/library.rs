@@ -7,6 +7,10 @@ mod backups {
 }
 #[path = "../src-tauri/src/catalogs.rs"]
 mod catalogs;
+#[path = "../src-tauri/src/codecs.rs"]
+mod codecs;
+#[path = "../src-tauri/src/enrichment.rs"]
+mod enrichment;
 #[path = "../src-tauri/src/library.rs"]
 mod library;
 #[path = "../src-tauri/src/lyrics.rs"]
@@ -176,15 +180,24 @@ fn lyric_response() {
     );
     let bilingual = online::extract_lyrics(&json!({
         "code":200,
-        "lrc":{"lyric":"[00:00.00]A\n[00:01.25]B"},
-        "tlyric":{"lyric":"[00:01.250]乙\n[00:02.00]丙"}
+        "lrc":{"lyric":"[00:00.50]A\n[00:01.25]B"},
+        "tlyric":{"lyric":"[00:01.250]乙\n[00:02.00]丙"},
+        "romalrc":{"lyric":"[00:01.30]yi"}
     }))
     .unwrap();
     let doc = lyrics::parse(&bilingual).unwrap();
-    assert_eq!(doc.lines.len(), 2);
-    assert_eq!(doc.lines[0].translation, "");
+    assert!(doc.lines[0].translation.is_empty());
     assert_eq!(doc.lines[1].translation, "乙");
-    assert_eq!(lyrics::with_translation(text, "[00:04]甲"), text);
+    assert_eq!(
+        lyrics::render(&doc.lines, "LRC").unwrap(),
+        "[00:00.500]A\n[00:01.250]B\n[00:01.250]乙\n[00:01.250]yi"
+    );
+    assert_eq!(
+        online::extract_lyrics(&json!({
+            "code":200, "lrc":{"lyric":text}, "tlyric":{"lyric":"[00:04]甲"}
+        })).unwrap(),
+        text
+    );
     for invalid in [
         json!({"code":200,"nolyric":true}),
         json!({"code":200,"lrc":{"lyric":" "}}),
@@ -296,8 +309,28 @@ fn provider_formats() -> anyhow::Result<()> {
 
 #[test]
 fn qq_variants() -> anyhow::Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use catalogs::providers::qq::parse_lrc_response;
     use catalogs::providers::parse;
     use serde_json::json;
+    assert!(parse_lrc_response(&json!({"code": 0, "lyric": ""})).is_err());
+    let qrc = catalogs::providers::qq::parse_qrc_xml(
+        r#"<result><contentts type="1"><![CDATA[[00:03]甲]]></contentts>
+        <content type="1"><![CDATA[[3000,1000]A(3000,1000)]]></content>
+        <contentroma type="1"><![CDATA[[00:03]a]]></contentroma></result>"#,
+    )?;
+    let qrc_doc = lyrics::parse(&qrc)?;
+    assert_eq!(qrc_doc.lines[0].translation, "甲");
+    assert_eq!(qrc_doc.lines[0].roman, "a");
+    let raw = parse_lrc_response(&json!({
+        "lyric": STANDARD.encode("[00:03.01]A"),
+        "trans": STANDARD.encode("[00:03.00]甲"),
+        "roma": STANDARD.encode("[00:03.03]a")
+    }))?;
+    assert_eq!(
+        lyrics::render(&lyrics::parse(&raw)?.lines, "LRC")?,
+        "[00:03.010]A\n[00:03.010]甲\n[00:03.010]a"
+    );
     let row = json!({"songname":"<em>A</em>","songmid":"A1","albumname":"LP","grp":[{"id":9,"name":"B"},{"mid":"A1","name":"A"}]});
     let suggestion =
         json!({"data":{"song":{"itemlist":[{"mid":"A1","name":"Song","singer":"Solo"}]}}});
@@ -448,6 +481,22 @@ fn write_synthetic_wav(
     Ok(())
 }
 
+#[test]
+fn local_recording_evidence_is_read_only() -> anyhow::Result<()> {
+    use lofty::{config::WriteOptions, prelude::*};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("recording.wav");
+    write_synthetic_wav(&path, "Sample", "Example", None)?;
+    let mut audio = lofty::read_from_path(&path)?;
+    let tag = audio.primary_tag_mut().unwrap();
+    assert!(tag.insert_text(ItemKey::Isrc, "USABC2400001".into()));
+    tag.save_to_path(&path, WriteOptions::default())?;
+    let track = tags::read(&path, false)?;
+    assert_eq!(track.external_ids["isrc"], "USABC2400001");
+    assert!(!track.fields.contains_key("isrc"));
+    Ok(())
+}
+
 fn make_cover_png(seed: u8) -> anyhow::Result<Vec<u8>> {
     let mut img = image::RgbImage::new(64, 64);
     for (x, y, pixel) in img.enumerate_pixels_mut() {
@@ -580,8 +629,8 @@ fn library_cache_budget_and_eviction() -> anyhow::Result<()> {
             .count(),
         count - 1
     );
-    // Restore the deleted track for the remaining budget tests below.
-    let restore_png = make_cover_png(0)?;
+    // Restore the deleted track with a distinct cover seed so all `count` thumbnails remain unique.
+    let restore_png = make_cover_png(count as u8)?;
     write_synthetic_wav(
         std::path::Path::new(&ready_to_delete),
         "Song Restored",
@@ -788,6 +837,7 @@ fn online_catalog_cache_concurrency_backoff_and_checksum() -> anyhow::Result<()>
                 fields,
                 image: String::new(),
                 seconds: 0,
+                ..Default::default()
             },
             keywords: title.to_lowercase(),
             path: path.into(),
@@ -1157,3 +1207,243 @@ fn library_cache_sentinel_and_junction_safety() -> anyhow::Result<()> {
 }
 
 mod tag_fidelity;
+
+#[test]
+fn aligned_providers_and_enrichment_regression() -> anyhow::Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use enrichment::{
+        DetailPatch, EnrichmentCache, parse_kugou_detail, parse_musicbrainz_detail,
+        parse_netease_album_detail, parse_qq_detail, parse_soda_detail,
+    };
+    use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    // NetEase YRC + translation + romanization + instrumental check
+    let ncm_out = online::extract_lyrics(&json!({
+        "code": 200,
+        "yrc": {"lyric": "{\"t\":0,\"c\":[{\"tx\":\"credit\"}]}\n[1000,2000](1000,500,0)Hel(1500,1500,0)lo"},
+        "ytlrc": {"lyric": "[00:00.00]"},
+        "tlyric": {"lyric": "[00:01.00]你好"},
+        "romalrc": {"lyric": "[00:01.05]he lo"}
+    }))?;
+    let ncm_doc = lyrics::parse(&ncm_out)?;
+    assert_eq!(ncm_doc.format, "TTML");
+    assert_eq!(ncm_doc.lines[0].translation, "你好");
+    assert_eq!(ncm_doc.lines[0].roman, "he lo");
+    assert_eq!(
+        lyrics::render(&ncm_doc.lines, "LRC")?,
+        "[00:01.000]Hello\n[00:01.000]你好\n[00:01.000]he lo"
+    );
+    assert!(
+        online::extract_lyrics(&json!({"code": 200, "lrc": {"lyric": "[00:00.00]纯音乐，请欣赏"}}))
+            .is_err()
+    );
+
+    // Soda SEO translation & share page fallback
+    let soda_out = catalogs::providers::parse_soda_seo_lyrics(&json!({
+        "seo_track": {
+            "lyric": {
+                "content": "[1000,2000]<0,500,0>A <500,1500,0>B",
+                "translations": { "cn": "[00:01.00]甲乙" }
+            }
+        }
+    }))?;
+    assert_eq!(lyrics::parse(&soda_out)?.lines[0].translation, "甲乙");
+    let share_html = r#"<script>window._ROUTER_DATA = {"loaderData":{"track_page":{"audioWithLyricsOption":{"lyrics":{"sentences":[{"startMs":1000,"endMs":3000,"words":[{"text":"Hi"}]}]}}}}};</script>"#;
+    assert_eq!(
+        lyrics::parse(&catalogs::providers::parse_soda_share_html(share_html)?)?.lines[0].words[0]
+            .text,
+        "Hi"
+    );
+
+    // PetitLyrics WSY XML + MHDROBJT binary rejection
+    let drm_xml = format!(
+        "<response><songs><song><lyricsId>7</lyricsId><lyricsData>{}</lyricsData></song></songs></response>",
+        STANDARD.encode(b"MHDROBJT\x01\x02")
+    );
+    assert!(catalogs::providers::parse_petit_lyrics_xml(&drm_xml, "7", true).is_err());
+
+    // LRCLIB lyricsfile word-sync preference & instrumental rejection
+    let lf = "lines:\n  - text: \"Hi there\"\n    start_ms: 1000\n    end_ms: 2000\n    words:\n      - text: \"Hi \"\n        start_ms: 1000\n        end_ms: 1400\n      - text: \"there\"\n        start_ms: 1400\n        end_ms: 2000\n";
+    let lrclib_out = catalogs::parse_lyrics(
+        &json!({"lyricsfile": lf, "syncedLyrics": "[00:01.00]Hi there"}),
+        "LRCLIB",
+    )?;
+    assert_eq!(lyrics::parse(&lrclib_out)?.format, "TTML");
+    assert!(catalogs::parse_lyrics(&json!({"instrumental": true}), "LRCLIB").is_err());
+
+    // Metadata detail parsers (multi-value preservation)
+    let mb = parse_musicbrainz_detail(
+        &json!({"genres":[{"name":"Pop"},{"name":"Rock"}], "relations":[
+            {"work":{"relations":[{"type":"writer","artist":{"name":"W1"}}]}},
+            {"work":{"relations":[{"type":"composer","artist":{"name":"W2"}}]}}
+        ]}),
+    );
+    assert_eq!(mb.fields["genre"], "Pop\nRock");
+    assert_eq!(mb.fields["composer"], "W1\nW2");
+    assert_eq!(mb.fields["lyricist"], "W1");
+
+    let ncm_alb = parse_netease_album_detail(
+        &json!({"code":200,"album":{"id":42,"publishTime":1704067200000u64,"artists":[{"name":"A1"}],"picUrl":"http://p1.music.126.net/a.jpg"}}),
+        "42",
+    )?;
+    assert_eq!(ncm_alb.fields["date"], "2024-01-01");
+
+    let qq_det = parse_qq_detail(&json!({
+        "code": 0,
+        "song": {"code": 0, "data": {"info": {"genre": {"content": [{"value": "Pop"}]}, "lan": {"content": [{"value": "国语"}]}}}},
+        "album": {"code": 0, "data": {"singer": {"singerList": [{"name": "AA"}]}}}
+    }))?;
+    assert_eq!(qq_det.fields["albumArtist"], "AA");
+
+    let kg_det = parse_kugou_detail(
+        Some(&json!({"error_code":0,"data":[{"base":{"album_audio_id":10,"language":"英语"},"extra":{"sort":3,"disc":1,"composer":"A、未知","lyrics":"B"}}]})),
+        Some("10"),
+        None,
+        None,
+    );
+    assert_eq!(kg_det.fields["composer"], "A");
+
+    let base = online::Candidate {
+        id: Some("1".into()),
+        fields: tags::Fields::from([("title".into(), "Demo".into())]),
+        ..Default::default()
+    };
+    let soda_det = parse_soda_detail(
+        &json!({"seo_track":{"track":{"tags":[{"category":{"name":"copyright"},"first":{"name":"Demo Corp"}}]}}}),
+    );
+    assert_eq!(soda_det.fields["copyright"], "Demo Corp");
+
+    // Enrichment cache, failure cooldown, and base preservation
+    let cache = EnrichmentCache::new(Duration::from_secs(60), Duration::from_secs(30), 4);
+    let t0 = Instant::now();
+    let calls = AtomicUsize::new(0);
+    let failed = cache.enrich_with("k", &base, || t0, || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Err(anyhow::anyhow!("network"))
+    });
+    assert_eq!(failed.candidate.fields["title"], "Demo");
+    assert!(failed.notice.is_some());
+    let cooled = cache.enrich_with("k", &base, || t0 + Duration::from_secs(10), || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(DetailPatch::default())
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(cooled.notice.is_some());
+    let recovered = cache.enrich_with("k", &base, || t0 + Duration::from_secs(31), || {
+        calls.fetch_add(1, Ordering::SeqCst);
+        let mut p = DetailPatch::default();
+        p.fields.insert("genre".into(), "Jazz".into());
+        Ok(p)
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(recovered.candidate.fields["genre"], "Jazz");
+    assert!(recovered.notice.is_none());
+
+    // Cover Art Archive allowlist & controlled redirect safety
+    let caa = reqwest::Url::parse("https://coverartarchive.org/release/12345678-1234-1234-1234-1234567890ab/front-500")?;
+    let ia = reqwest::Url::parse("https://ia800100.us.archive.org/1/items/mbid/front.jpg")?;
+    let evil = reqwest::Url::parse("https://evil.example.com/a.jpg")?;
+    assert!(online::allowed_cover(&caa));
+    assert!(!online::allowed_cover(&ia));
+    assert!(online::allowed_cover_redirect(&ia));
+    assert!(!online::allowed_cover_redirect(&evil));
+    Ok(())
+}
+
+#[test]
+fn musicbrainz_release_and_partial_cache() -> anyhow::Result<()> {
+    use enrichment::{DetailPatch, EnrichmentCache, detail_key, release_fields};
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+    let mut release = json!({
+        "id":"edition", "date":"2020-03",
+        "artist-credit":[{"name":"A"},{"artist":{"name":"B"}}],
+        "media":[
+            {"position":1,"tracks":[{"position":1,"recording":{"id":"other"}}]},
+            {"position":2,"tracks":[{"position":7,"recording":{"id":"chosen"}}]}
+        ]
+    });
+    let fields = release_fields(&release, "edition", "chosen")?;
+    assert_eq!(fields["albumArtist"], "A\nB");
+    assert_eq!(fields["date"], "2020-03");
+    assert_eq!(fields["disc"], "2");
+    assert_eq!(fields["track"], "7");
+    assert!(release_fields(&release, "different", "chosen").is_err());
+    assert!(release_fields(&release, "edition", "missing").is_err());
+    release["media"][0]["tracks"][0]["recording"]["id"] = json!("chosen");
+    assert!(!release_fields(&release, "edition", "chosen")?.contains_key("track"));
+
+    let mut candidate = online::Candidate::default();
+    let key = detail_key("MusicBrainz", "chosen", &candidate);
+    candidate
+        .context
+        .insert("releaseId".into(), "edition".into());
+    let edition = detail_key("MusicBrainz", "chosen", &candidate);
+    assert_ne!(key, edition);
+    let cache = EnrichmentCache::new(Duration::from_secs(60), Duration::from_secs(5), 4);
+    let start = Instant::now();
+    let partial = cache.enrich_with(
+        &edition,
+        &candidate,
+        || start,
+        || {
+            Ok(DetailPatch {
+                fields,
+                partial: true,
+                ..Default::default()
+            })
+        },
+    );
+    assert!(partial.notice.is_some());
+    assert_eq!(partial.candidate.fields["track"], "7");
+    let hit = cache.enrich_with(
+        &edition,
+        &candidate,
+        || start,
+        || panic!("should reuse patch"),
+    );
+    assert!(hit.notice.is_some());
+    let retry = cache.enrich_with(
+        &edition,
+        &candidate,
+        || start + Duration::from_secs(6),
+        || Ok(DetailPatch::default()),
+    );
+    assert!(retry.notice.is_none());
+    Ok(())
+}
+
+#[test]
+fn concurrent_details_share_only_the_patch() {
+    use enrichment::{DetailPatch, EnrichmentCache};
+    use std::sync::{
+        Barrier,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use std::time::{Duration, Instant};
+    let cache = EnrichmentCache::new(Duration::from_secs(60), Duration::from_secs(5), 4);
+    let calls = AtomicUsize::new(0);
+    let start = Barrier::new(4);
+    std::thread::scope(|scope| {
+        for i in 0..4 {
+            let (cache, calls, start) = (&cache, &calls, &start);
+            scope.spawn(move || {
+                let mut base = online::Candidate::default();
+                base.fields.insert("title".into(), i.to_string());
+                start.wait();
+                let out = cache.enrich_with("same", &base, Instant::now, || {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    std::thread::sleep(Duration::from_millis(25));
+                    let mut patch = DetailPatch::default();
+                    patch.fields.insert("genre".into(), "Example".into());
+                    Ok(patch)
+                });
+                assert_eq!(out.candidate.fields["title"], i.to_string());
+                assert_eq!(out.candidate.fields["genre"], "Example");
+            });
+        }
+    });
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
