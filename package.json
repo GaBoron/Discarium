@@ -4,7 +4,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "dev": "tauri dev",
-    "package": "tauri build",
+    "package": "node scripts/package.mjs",
     "check": "prettier --check ui"
   },
   "dependencies": {
