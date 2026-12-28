@@ -658,7 +658,8 @@ dialog::backdrop {
   padding: 3px 5px 22px;
   user-select: text;
 }
-.sheet .scroll.settings-scroll {
+dialog:has(.settings-scroll),
+dialog:has(.settings-scroll) * {
   user-select: none;
   -webkit-user-select: none;
 }
