@@ -1,4 +1,4 @@
-import { TransitionItem } from "./parts";
+import { ExpandablePanel, TransitionItem } from "./parts";
 import { WindowControls } from "./WindowControls";
 import { useCallback, useEffect, useReducer, useState, useRef } from "react";
 import {
@@ -285,6 +285,7 @@ export function Studio({
 
                 <button
                   aria-expanded={annotations}
+                  aria-controls="cue-annotations"
                   onClick={() => showAnnotations(!annotations)}
                 >
                   {tr("翻译")} / {tr("音译")}
@@ -292,30 +293,26 @@ export function Studio({
               </div>
             </CueTools>
           </section>
-          <AnimatePresence>
-            {annotations && (
-              <TransitionItem variant="panel" key="annotations">
-                <div className="fields secondary">
-                  <label>
-                    {tr("翻译")}
-                    <textarea
-                      rows={1}
-                      value={cue.translation}
-                      onChange={(e) => patch({ translation: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    {tr("音译")}
-                    <textarea
-                      rows={1}
-                      value={cue.roman}
-                      onChange={(e) => patch({ roman: e.target.value })}
-                    />
-                  </label>
-                </div>
-              </TransitionItem>
-            )}
-          </AnimatePresence>
+          <ExpandablePanel open={annotations} id="cue-annotations">
+            <div className="fields secondary">
+              <label>
+                {tr("翻译")}
+                <textarea
+                  rows={1}
+                  value={cue.translation}
+                  onChange={(e) => patch({ translation: e.target.value })}
+                />
+              </label>
+              <label>
+                {tr("音译")}
+                <textarea
+                  rows={1}
+                  value={cue.roman}
+                  onChange={(e) => patch({ roman: e.target.value })}
+                />
+              </label>
+            </div>
+          </ExpandablePanel>
           <TimingGrid score={now} select={select} seek={seek} />
         </>
       ) : (

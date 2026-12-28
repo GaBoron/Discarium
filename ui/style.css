@@ -1100,3 +1100,21 @@ body {
 .picker .menu::-webkit-scrollbar-button {
   display: none;
 }
+
+.expandable-panel {
+  flex: none;
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms var(--ease),
+    opacity 180ms var(--ease);
+}
+.expandable-panel[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.expandable-panel > div {
+  min-height: 0;
+  overflow: clip;
+}

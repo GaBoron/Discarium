@@ -13,6 +13,23 @@ export const spring = {
   duration: 0.26,
   ease: [0.2, 0.76, 0.24, 1],
 } as const;
+// Keep the contents mounted so closing a panel preserves its controls.
+export function ExpandablePanel({
+  open,
+  id,
+  children,
+}: {
+  open: boolean;
+  id: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="expandable-panel" id={id} inert={!open} data-open={open}>
+      <div>{children}</div>
+    </div>
+  );
+}
+
 export function Preference({
   label,
   children,

@@ -1,5 +1,5 @@
-import { TransitionItem } from "./parts";
-import { AnimatePresence } from "motion/react";
+import { ExpandablePanel } from "./parts";
+import { PlaybackPreview } from "./PlaybackPreview";
 import { useEffect, useRef, useState } from "react";
 import {
   AudioLines,
@@ -156,24 +156,27 @@ export function Transport({
         onPause={() => play(false)}
         onError={failed}
       />
-      {waveform !== undefined && (
-        <div hidden={!waveform}>
-          <PlaybackPreview lines={lines} time={time} />
-          <Timeline
-            url={track.size < 128 * 1024 * 1024 ? url : ""}
-            length={length}
-            time={time}
-            seek={seek}
-            cue={cue}
-            word={word}
-            adjust={adjust}
-          />
-        </div>
-      )}
+      <ExpandablePanel id="playback-details" open={!!waveform}>
+        {waveform !== undefined && (
+          <div className="playback-details">
+            <Timeline
+              url={track.size < 128 * 1024 * 1024 ? url : ""}
+              length={length}
+              time={time}
+              seek={seek}
+              cue={cue}
+              word={word}
+              adjust={adjust}
+            />
+            <PlaybackPreview lines={lines} time={time} selected={cue} />
+          </div>
+        )}
+      </ExpandablePanel>
       <div className="line scrub">
         <button
           aria-label={tr("波形")}
           aria-expanded={!!waveform}
+          aria-controls="playback-details"
           onClick={() => showWaveform(!waveform)}
         >
           <AudioLines />
@@ -258,60 +261,5 @@ export function Transport({
         </button>
       </div>
     </section>
-  );
-}
-
-function PlaybackPreview({ lines, time }: { lines: Cue[]; time: number }) {
-  const playing = lines.filter((line, i) => {
-    const first = line.words[0].start;
-    const last = line.words.at(-1)!;
-    if (first == null || time < first) return false;
-    const next = lines[i + 1]?.words[0].start;
-    const from = last.start ?? first;
-    return (
-      time < (last.end ?? (next != null && next > from ? next : from + 3000))
-    );
-  });
-  return (
-    <div className="playback-preview">
-      <AnimatePresence mode="popLayout">
-        {playing.slice(-2).map((cue) => (
-          <TransitionItem key={cue.rowId} className={cue.duet ? "duet" : ""}>
-            <strong>
-              {cue.bg ? "(" : ""}
-              {cue.words.map((w, j) => {
-                const start = w.start;
-                const end = w.end ?? cue.words[j + 1]?.start;
-                const progress =
-                  start == null || time < start
-                    ? 0
-                    : end == null || end <= start
-                      ? 100
-                      : Math.min(100, ((time - start) * 100) / (end - start));
-                return (
-                  <span
-                    key={j}
-                    style={{
-                      backgroundImage:
-                        "linear-gradient(90deg,var(--blue) " +
-                        progress +
-                        "%, var(--grey) " +
-                        progress +
-                        "%)",
-                    }}
-                  >
-                    {w.text}
-                  </span>
-                );
-              })}
-              {cue.bg ? ")" : ""}
-            </strong>
-            <small>
-              {[cue.translation, cue.roman].filter(Boolean).join(" · ")}
-            </small>
-          </TransitionItem>
-        ))}
-      </AnimatePresence>
-    </div>
   );
 }
