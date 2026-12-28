@@ -6,7 +6,7 @@
 
 <p align="center">面向 Windows 的本地音乐整理与歌词制作工具。</p>
 
-<p align="center"><a href="https://github.com/GaBoron/Discarium/releases/tag/v0.1.0"><img src="docs/badges/release.svg" alt="v0.1.0"></a> <img src="docs/badges/windows.svg" alt="Windows x64"> <img src="docs/badges/rust.svg" alt="Rust 2024"> <img src="docs/badges/typescript.svg" alt="TypeScript"> <img src="docs/badges/tauri.svg" alt="Tauri 2"> <img src="docs/badges/react.svg" alt="React 19"> <a href="docs/使用说明.md"><img src="docs/badges/guide.svg" alt="使用指南"></a> <a href="docs/开发文档.md"><img src="docs/badges/development.svg" alt="开发文档"></a> <a href="https://github.com/GaBoron/Discarium/issues/new/choose"><img src="docs/badges/issues.svg" alt="问题反馈"></a> <a href="LICENSE"><img src="docs/badges/license.svg" alt="GPL-3.0"></a></p>
+<p align="center"><a href="https://github.com/GaBoron/Discarium/releases/tag/v0.1.1"><img src="docs/badges/release.svg" alt="v0.1.1"></a> <img src="docs/badges/windows.svg" alt="Windows x64"> <img src="docs/badges/rust.svg" alt="Rust 2024"> <img src="docs/badges/typescript.svg" alt="TypeScript"> <img src="docs/badges/tauri.svg" alt="Tauri 2"> <img src="docs/badges/react.svg" alt="React 19"> <a href="docs/使用说明.md"><img src="docs/badges/guide.svg" alt="使用指南"></a> <a href="docs/开发文档.md"><img src="docs/badges/development.svg" alt="开发文档"></a> <a href="https://github.com/GaBoron/Discarium/issues/new/choose"><img src="docs/badges/issues.svg" alt="问题反馈"></a> <a href="LICENSE"><img src="docs/badges/license.svg" alt="GPL-3.0"></a></p>
 
 Discarium 将曲库管理、音频标签编辑、在线信息匹配、歌词格式转换和逐字打轴整合到一个独立的桌面应用中。它直接处理本地音乐文件，不依赖特定播放器，也不需要将音频上传至服务器。
 

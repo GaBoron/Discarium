@@ -761,7 +761,7 @@ dependencies = [
 
 [[package]]
 name = "discarium"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "discarium-batch"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "rusqlite",
