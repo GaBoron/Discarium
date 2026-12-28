@@ -123,12 +123,25 @@ const PreviewLine = memo(function PreviewLine({
   // A plain line timestamp has no per-word duration to sweep.
   const timed = cue.words.length > 1 || cue.words[0].end != null;
   const voice = useMemo(
-    () => (playing && timed ? prepareVoice(cue, end) : null),
-    [cue, end, playing, timed],
+    () => (timed ? prepareVoice(cue, end) : null),
+    [cue, end, timed],
   );
+  const painter = useRef<ReturnType<typeof paintVoice> | null>(null);
   useLayoutEffect(() => {
-    if (voice) return paintVoice(text.current!, voice, clock, reduced);
+    if (!timed) return;
+    const controller = paintVoice(text.current!, clock, reduced);
+    painter.current = controller;
+    return () => {
+      controller.dispose();
+      painter.current = null;
+    };
+  }, [timed, clock, reduced]);
+  useLayoutEffect(() => {
+    if (voice) painter.current?.update(voice);
   }, [voice, clock, reduced]);
+  useLayoutEffect(() => {
+    painter.current?.activate(playing);
+  }, [playing, voice, clock, reduced]);
   return (
     <div
       className="preview-line"
@@ -155,6 +168,7 @@ const PreviewLine = memo(function PreviewLine({
           ),
         )}
         {cue.bg && ")"}
+        {voice && <canvas aria-hidden="true" />}
       </strong>
       {cue.translation && <small>{cue.translation}</small>}
       {cue.roman && <small>{cue.roman}</small>}

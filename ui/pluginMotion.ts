@@ -47,10 +47,9 @@ const eastAsian =
 // Match WordAnimation.kt's layout and packed frame format. Each voice owns its
 // WASM memory so a simultaneous backing vocal cannot replace the lead's frame.
 export function prepareVoice(cue: Cue, end: number) {
-  const engine = instance();
+  let engine: Engine | undefined;
   const count = cue.words.length;
-  const address = engine.layout(count);
-  const layout = new BigInt64Array(engine.memory.buffer, address, count * 6);
+  const layout = new BigInt64Array(count * 6);
   let size = count * 2;
   const words = cue.words.map((word, i) => {
     const { text, start } = word;
@@ -70,10 +69,18 @@ export function prepareVoice(cue: Cue, end: number) {
     );
     return { glyphs, offset };
   });
-  engine.prepare(cue.bg);
+
   return {
     words,
     sample(time: number, reduced: boolean) {
+      if (!engine) {
+        engine = instance();
+        const address = engine.layout(count);
+        new BigInt64Array(engine.memory.buffer, address, layout.length).set(
+          layout,
+        );
+        engine.prepare(cue.bg);
+      }
       const pointer = engine.frame(BigInt(Math.round(time)), !reduced);
       return new Float32Array(
         engine.memory.buffer,

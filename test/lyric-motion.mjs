@@ -119,42 +119,107 @@ test("stalled audio stops extrapolating and a seek resets the estimate", async (
   assert.equal(clock.time, 300);
 });
 
-test("a single soft sweep crosses unequal glyph widths without quantizing to letters", async (t) => {
-  const { PreviewClock } = await server.ssrLoadModule("/ui/previewClock.ts");
-  const { paintVoice } = await server.ssrLoadModule("/ui/voicePainter.ts");
-  const clock = new PreviewClock();
-  clock.reset(0, 0);
-  const nodes = [6, 24].map((width) => ({
-    width,
-    style: {
-      setProperty(key, value) {
-        this[key] = value;
-      },
-    },
-  }));
-  const root = { fontSize: 20, querySelectorAll: () => nodes };
-  globalThis.getComputedStyle = (node) => node;
-  globalThis.ResizeObserver = class {
-    observe() {}
-    disconnect() {}
-  };
-  t.after(() => {
-    delete globalThis.getComputedStyle;
-    delete globalThis.ResizeObserver;
-  });
-  const voice = motion.prepareVoice(
-    { bg: false, words: [{ text: "iW", start: 0, end: 1000 }] },
-    1000,
-  );
-  const dispose = paintVoice(root, voice, clock, false);
-  const frames = [];
-  for (let i = 0; i <= 100; i++) {
-    clock.advance(Math.floor(i / 25) * 250, i * 10, 1);
-    const edges = nodes.map((n) => parseFloat(n.style["--edge"]));
-    assert.ok(Math.abs(edges[0] - Math.min(11, 0.4 * i - 5)) < 0.001);
-    assert.ok(Math.abs(edges[1] - Math.max(-5, 0.4 * i - 11)) < 0.001);
-    frames.push(edges.join(","));
+// A small coverage mask with two strokes lets the test measure position in
+// the final RGBA buffer, regardless of font availability on the build host.
+function rasterFixture() {
+  const alpha = new Uint8ClampedArray(32 * 32);
+  for (let y = 8; y < 24; y++) {
+    for (let x = 8; x < 24; x++)
+      if (x === 10 || y === 15) alpha[y * 32 + x] = 255;
   }
-  assert.equal(new Set(frames).size, 101);
-  dispose();
+  const mask = {
+    alpha,
+    width: 32,
+    height: 32,
+    halo: new Uint8ClampedArray(32 * 32),
+  };
+  const image = {
+    width: 64,
+    height: 40,
+    data: new Uint8ClampedArray(64 * 40 * 4),
+  };
+  const glyph = { mask, x: 20, y: 20, advance: 16, left: 0, at: 2 };
+  function pixel(x, y) {
+    return image.data[(y * 64 + x) * 4 + 3];
+  }
+  function center() {
+    let weight = 0,
+      sum = 0;
+    for (let y = 0; y < 40; y++)
+      for (let x = 0; x < 64; x++) {
+        const a = pixel(x, y);
+        weight += a;
+        sum += a * y;
+      }
+    return sum / weight;
+  }
+  return { image, glyph, pixel, center };
+}
+
+test("a single soft sweep crosses unequal glyph widths without restarting", async () => {
+  const { paintFrame } = await server.ssrLoadModule("/ui/glyphRaster.ts");
+  const { image, glyph, pixel } = rasterFixture();
+  const words = [
+    {
+      width: 40,
+      glyphs: [
+        { ...glyph, advance: 16 },
+        { ...glyph, x: 40, left: 16, advance: 24, at: 7 },
+      ],
+    },
+  ];
+  const frame = new Float32Array([0.5]);
+  paintFrame(image, words, frame, 20, 1, true, true);
+  assert.equal(pixel(20, 19), 255);
+  assert.ok(pixel(32, 19) > pixel(34, 19));
+  assert.equal(pixel(46, 19), 148);
+});
+
+test("subpixel rise continues after a short note and releases without snapping", async () => {
+  const { paintFrame } = await server.ssrLoadModule("/ui/glyphRaster.ts");
+  const { image, glyph, center } = rasterFixture();
+  const words = [{ width: 16, glyphs: [glyph] }];
+  const voice = motion.prepareVoice(
+    { bg: false, words: [{ text: "A", start: 0, end: 200 }] },
+    200,
+  );
+  const positions = [];
+  for (let i = 0; i <= 120; i++) {
+    const frame = voice.sample(200 + (i * 1000) / 120, false);
+    paintFrame(image, words, frame, 18, 1, false, true);
+    positions.push(center());
+  }
+  assert.ok(positions[0] - positions.at(-1) > 0.55);
+  assert.ok(new Set(positions.slice(0, 65)).size > 60);
+  for (let i = 1; i < positions.length; i++)
+    assert.ok(Math.abs(positions[i] - positions[i - 1]) < 0.025);
+  let previous = positions.at(-1);
+  for (let i = 1; i <= 27; i++) {
+    paintFrame(
+      image,
+      words,
+      voice.sample(1200, false),
+      18,
+      1 - i / 27,
+      false,
+      true,
+    );
+    const y = center();
+    assert.ok(Math.abs(y - previous) < 0.06);
+    previous = y;
+  }
+  paintFrame(image, words, null, 18, 0, false, true);
+  assert.equal(center(), previous);
+});
+
+test("reduced motion preserves brightness while disabling positional movement", async () => {
+  const { paintFrame } = await server.ssrLoadModule("/ui/glyphRaster.ts");
+  const { image, glyph, pixel, center } = rasterFixture();
+  const words = [{ width: 16, glyphs: [glyph] }];
+  const values = [0, 0.5, 1].map((level) => {
+    paintFrame(image, words, new Float32Array([1]), 18, level, true, false);
+    return [pixel(20, 19), center()];
+  });
+  assert.ok(values[0][0] < values[1][0] && values[1][0] < values[2][0]);
+  assert.ok(Math.abs(values[0][1] - values[2][1]) < 0.001);
 });

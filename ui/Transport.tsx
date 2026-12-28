@@ -2,7 +2,7 @@ import { createPortal } from "react-dom";
 import { ExpandablePanel } from "./parts";
 import { PreviewClock } from "./previewClock";
 import { PlaybackPreview } from "./PlaybackPreview";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   AudioLines,
   Play,
@@ -102,29 +102,30 @@ export function Transport({
     if (!audio.paused) audio.pause();
     else if (url && !error) void audio.play().catch(failed);
   }
-  useEffect(() => {
-    if (!playing) return;
-    let frame = 0;
-    let lastControls = -Infinity;
-    function update() {
+  const updatePlayback = useEffectEvent(
+    (stamp: number, refreshControls: boolean) => {
       const audio = ref.current!;
       const t = audio.currentTime * 1000;
+      if (loop && canLoop && (t >= end || t < start)) return seek(start);
+      if (audio.paused || audio.seeking || audio.readyState < 3)
+        clock.reset(t, stamp);
+      else clock.advance(t, stamp, audio.playbackRate);
+      if (refreshControls) set(Math.round(t));
+    },
+  );
+  useEffect(() => {
+    if (!playing) return;
+    let lastControls = -Infinity;
+    function update() {
       const stamp = performance.now();
-      if (loop && canLoop && (t >= end || t < start)) seek(start);
-      else {
-        if (audio.paused || audio.seeking || audio.readyState < 3)
-          clock.reset(t, stamp);
-        else clock.advance(t, stamp, audio.playbackRate);
-        if (stamp - lastControls >= 1000 / 30) {
-          lastControls = stamp;
-          set(Math.round(t));
-        }
-      }
+      const refresh = stamp - lastControls >= 1000 / 30;
+      updatePlayback(stamp, refresh);
+      if (refresh) lastControls = stamp;
       frame = requestAnimationFrame(update);
     }
-    frame = requestAnimationFrame(update);
+    let frame = requestAnimationFrame(update);
     return () => cancelAnimationFrame(frame);
-  }, [clock, playing, loop, start, end]);
+  }, [playing]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (

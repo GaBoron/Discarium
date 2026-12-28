@@ -20,6 +20,7 @@ export function usePreviewScroll(
   const panel = useRef<HTMLDivElement>(null);
   const states = useRef(new Map<string, Row>());
   const previous = useRef(focus);
+  const lastFrame = useRef(0);
   useLayoutEffect(() => {
     const box = panel.current!;
     const nodes = Array.from(
@@ -31,12 +32,12 @@ export function usePreviewScroll(
     for (const key of states.current.keys())
       if (!live.has(key)) states.current.delete(key);
     const seek = Math.abs(focus - previous.current) > 1;
-    const changed = previous.current !== focus;
+    let changed = previous.current !== focus;
     previous.current = focus;
     let frame = 0;
     function measure() {
       cancelAnimationFrame(frame);
-      let last = performance.now();
+      const last = performance.now();
       const height = box.clientHeight;
       const anchor = nodes[lead];
       // Keep simultaneous lead and backing lines together when they fit.
@@ -75,9 +76,13 @@ export function usePreviewScroll(
         }
         return { node, state, top, target, scale, height: node.offsetHeight };
       });
-      function draw(now: number) {
-        const dt = Math.min(0.064, (now - last) / 1000);
-        last = now;
+      changed = false;
+      function draw() {
+        const now = performance.now();
+        const dt = lastFrame.current
+          ? Math.min(0.064, (now - lastFrame.current) / 1000)
+          : 0;
+        lastFrame.current = now;
         let moving = false;
         for (const { state, target, scale } of rows) {
           if (now >= state.waitUntil) state.target = target;
@@ -111,13 +116,13 @@ export function usePreviewScroll(
           }
         }
         for (const { node, state, top } of rows) {
-          node.style.transform = `translateY(${state.y.value - top}px) scale(${state.scale.value})`;
+          node.style.transform = `translate3d(0,${state.y.value - top}px,0) scale(${state.scale.value})`;
         }
         if (moving) frame = requestAnimationFrame(draw);
+        else lastFrame.current = 0;
       }
-      draw(last);
+      draw();
     }
-    measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     nodes.forEach((node) => observer.observe(node));

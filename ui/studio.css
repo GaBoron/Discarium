@@ -529,6 +529,7 @@ main.making > :is(aside, article) {
   transform-origin: right center;
 }
 .preview-line strong {
+  position: relative;
   display: block;
   font-size: clamp(17px, 1.55vw, 25px);
   font-weight: 650;
@@ -555,13 +556,13 @@ main.making > :is(aside, article) {
 .preview-glyph {
   display: inline-block;
   white-space: pre;
-  -webkit-text-fill-color: transparent;
-  background-image: linear-gradient(
-    90deg,
-    var(--preview-ink) calc(var(--edge, -0.25em) - 0.25em),
-    currentColor calc(var(--edge, -0.25em) + 0.25em)
-  );
-  background-clip: text;
+}
+.preview-line strong[data-painted] .preview-glyph {
+  visibility: hidden;
+}
+.preview-line strong canvas {
+  position: absolute;
+  pointer-events: none;
 }
 @media (max-width: 1050px) {
   .timing-workspace[data-preview="true"] .score-grid {
