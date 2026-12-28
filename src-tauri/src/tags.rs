@@ -453,3 +453,52 @@ pub fn edit(tmp: &Path, patch: &Fields, cover: Option<&str>) -> Result<Track> {
     }
     Ok(verified)
 }
+
+/// Read only the matching inputs and selected fields. Presence is separate
+/// from text so opaque tags and undecodable pictures aren't treated as gaps.
+pub fn batch_snapshot(
+    path: &Path,
+    options: &discarium_batch::Options,
+) -> Result<discarium_batch::Song> {
+    let version = stamp(path)?;
+    let file = lofty::read_from_path(path)?;
+    let tags = ordered(&file);
+    let mut song = discarium_batch::Song {
+        path: path.to_str().context("路径编码无效")?.into(),
+        stamp: version,
+        seconds: file.properties().duration().as_secs(),
+        ..Default::default()
+    };
+    for (name, key) in KEYS {
+        if !tags.iter().any(|tag| tag.contains(key_for(tag, key))) {
+            continue;
+        }
+        song.occupied.insert(name.into());
+        if matches!(name, "artist" | "title" | "album")
+            || (options.replace_existing && options.fields.contains(name))
+        {
+            for tag in &tags {
+                let value = tag.get_strings(key_for(tag, key)).collect::<Vec<_>>().join("\n");
+                if !value.is_empty() {
+                    song.fields.insert(name.into(), value);
+                    break;
+                }
+            }
+        }
+    }
+    if let Some(tag) = file.primary_tag() {
+        let mut values = tag.get_strings(Isrc).map(str::trim).filter(|v| !v.is_empty());
+        if let Some(first) = values.next() && values.all(|value| value == first) {
+            song.fields.insert("isrc".into(), first.into());
+        }
+    }
+    if tags.iter().any(|tag| selected(tag).is_some()) {
+        song.occupied.insert("cover".into());
+    }
+    ensure!(stamp(path)? == song.stamp, "读取时文件已变化");
+    Ok(song)
+}
+
+pub fn batch_field(name: &str) -> bool {
+    name == "cover" || KEYS.iter().any(|(k, _)| *k == name)
+}
