@@ -183,14 +183,16 @@ function App() {
       setBusy(false);
     }
   }
-  async function save(backup?: string) {
+  async function save() {
     if (!draft || !track || writing) return;
     write(true);
     ++serial.current;
     try {
-      const result = backup
-        ? await api.restore(track, backup)
-        : await api.save(track, patch, artChanged ? draft.cover : undefined);
+      const result = await api.save(
+        track,
+        patch,
+        artChanged ? draft.cover : undefined,
+      );
       setTrack(result.track);
       update(result.track);
       setLib((prev) => ({
@@ -199,9 +201,7 @@ function App() {
         bytes: result.bytes,
       }));
       show("");
-      const base = tr(
-        backup ? "已恢复歌曲，当前版本已备份" : "标签已保存，原文件已备份",
-      );
+      const base = tr("标签已保存，原文件已备份");
       report(result.warning ? `${base} · ${message(result.warning)}` : base);
     } catch (e) {
       show("");
@@ -438,7 +438,10 @@ function App() {
               origin="left"
               close={() => show("")}
             >
-              <div className="scroll">
+              <div
+                className="scroll settings-scroll"
+                onCopy={(e) => e.preventDefault()}
+              >
                 <Preference label={tr("外观")}>
                   <Picker
                     label={tr("外观")}
@@ -465,13 +468,7 @@ function App() {
                     }}
                   />
                 </Preference>
-                <BackupPreference
-                  key={track?.path}
-                  path={track?.path}
-                  stamp={track?.stamp}
-                  disabled={dirty || busy || writing}
-                  restore={save}
-                />
+                <BackupPreference />
                 <UpdatePreference />
               </div>
             </Sheet>
@@ -535,7 +532,7 @@ function App() {
                 {artChanged && (
                   <p>{draft.cover ? tr("更新封面") : tr("移除封面")}</p>
                 )}
-                <p>{tr("每首歌保留写入前的完整文件。可在设置中恢复。")}</p>
+                <p>{tr("每首歌保留写入前的完整文件。")}</p>
               </div>
               <footer>
                 <button disabled={writing} onClick={() => show("")}>

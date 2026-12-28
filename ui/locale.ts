@@ -172,6 +172,9 @@ const english: Record<string, string> = {
     "One full pre-save copy per song. Location changes apply to future writes.",
   "每首歌保留写入前的完整文件。可在设置中恢复。":
     "One full pre-save copy per song. Restore it in Settings.",
+  "每首歌保留写入前的完整文件。": "One full pre-save copy per song.",
+  选择: "Choose",
+  恢复默认: "Reset",
   已登记备份: "Registered backups",
   "有未完成的事务，请检查磁盘连接并重新扫描。":
     "Pending operations. Check connected drives and rescan.",

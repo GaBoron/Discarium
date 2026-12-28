@@ -658,6 +658,10 @@ dialog::backdrop {
   padding: 3px 5px 22px;
   user-select: text;
 }
+.sheet .scroll.settings-scroll {
+  user-select: none;
+  -webkit-user-select: none;
+}
 .sheet footer {
   padding-inline: 0;
 }
