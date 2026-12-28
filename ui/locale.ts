@@ -339,6 +339,25 @@ const english: Record<string, string> = {
   请使用图片或歌词文件扩展名: "Use an image or lyrics file extension",
   曲库忙: "Library busy",
   缓存无法保存: "Cannot save cache",
+  精确匹配: "Exact match",
+  高置信匹配: "High match",
+  版本冲突: "Version conflict",
+  逐字: "Word-synced",
+  逐行: "Line-synced",
+  纯文本: "Plain text",
+  纯音乐: "Instrumental",
+  时间轴待核对: "Check timing",
+  "正在补充详情…": "Loading details…",
+  "详情补充暂不可用，已保留基础信息。":
+    "Detail enrichment temporarily unavailable; base metadata kept.",
+  "详情补充未完成，已保留基础信息；可稍后重试。":
+    "Could not load extra details; base metadata kept. Try again later.",
+  此来源未提供封面: "This source does not provide artwork",
+  此候选没有可用封面: "No artwork available for this release",
+  "请求过于频繁，请稍后重试": "Rate limited. Try again shortly.",
+  请求超时: "Request timed out",
+  "PetitLyrics 返回了不受支持的受保护二进制歌词":
+    "PetitLyrics returned an unsupported protected binary format",
 };
 
 export function text(label: string) {

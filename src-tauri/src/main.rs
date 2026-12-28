@@ -2,6 +2,8 @@
 mod backups;
 mod batch;
 mod catalogs;
+mod codecs;
+mod enrichment;
 mod library;
 mod lyrics;
 mod online;
@@ -159,12 +161,23 @@ async fn search(query: String, source: String) -> Result<Vec<online::Candidate>,
     work(move || online::search(&query, &source)).await
 }
 #[tauri::command]
-async fn fetch_lyrics(id: String, source: String) -> Result<String, String> {
-    work(move || catalogs::lyrics(&id, &source)).await
+async fn fetch_lyrics(
+    id: String,
+    source: String,
+    context: Option<std::collections::BTreeMap<String, String>>,
+) -> Result<String, String> {
+    work(move || catalogs::lyrics_with_context(&id, &source, context.as_ref())).await
 }
 #[tauri::command]
 async fn fetch_cover(url: String) -> Result<String, String> {
     work(move || online::cover(&url)).await
+}
+#[tauri::command]
+async fn enrich_candidate(
+    candidate: online::Candidate,
+    source: String,
+) -> Result<enrichment::EnrichedCandidate, String> {
+    work(move || Ok(enrichment::enrich(&candidate, &source))).await
 }
 #[tauri::command]
 async fn parse_lyrics(value: String) -> Result<lyrics::Document, String> {
@@ -284,6 +297,7 @@ fn main() {
             restore_backup,
             search,
             fetch_cover,
+            enrich_candidate,
             fetch_lyrics,
             parse_lyrics,
             render_lyrics,

@@ -767,6 +767,8 @@ dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
  "discarium-batch",
+ "encoding_rs",
+ "flate2",
  "image",
  "lofty",
  "regex",
