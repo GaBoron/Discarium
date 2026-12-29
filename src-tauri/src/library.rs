@@ -102,6 +102,10 @@ fn is_reparse_or_symlink(path: &Path) -> bool {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return false;
     };
+    is_link(&meta)
+}
+
+fn is_link(meta: &fs::Metadata) -> bool {
     if meta.file_type().is_symlink() {
         return true;
     }
@@ -134,10 +138,7 @@ fn thumb_key(jpeg: &[u8]) -> String {
 }
 
 fn valid_thumb_key(key: &str) -> bool {
-    key.len() == 32
-        && key
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    key.len() == 32 && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn owned_thumb_key(file_name: &OsStr) -> Option<&str> {
@@ -281,9 +282,7 @@ impl Library {
         if legacy.parent() == Some(self.cache.as_path()) {
             return;
         }
-        if is_reparse_or_symlink(legacy)
-            || legacy.parent().is_some_and(is_reparse_or_symlink)
-        {
+        if is_reparse_or_symlink(legacy) || legacy.parent().is_some_and(is_reparse_or_symlink) {
             return;
         }
         if fs::symlink_metadata(legacy).is_ok_and(|m| m.file_type().is_file()) {
@@ -320,7 +319,7 @@ impl Library {
         Ok(())
     }
 
-    fn read_thumb(&self, key: &str) -> Option<Vec<u8>> {
+    pub fn read_thumb(&self, key: &str) -> Option<Vec<u8>> {
         if !valid_thumb_key(key) {
             return None;
         }
@@ -335,7 +334,7 @@ impl Library {
         if buf.is_empty() || buf.len() as u64 > MAX_THUMB_BYTES {
             return None;
         }
-        Some(buf)
+        (thumb_key(&buf) == key).then_some(buf)
     }
 
     fn write_thumb(&self, jpeg: &[u8]) -> Result<String> {
@@ -350,30 +349,22 @@ impl Library {
         }
         let key = thumb_key(jpeg);
         let path = self.thumb_path(&key);
-        if !path.try_exists().unwrap_or(false) {
+        ensure!(!is_reparse_or_symlink(&path), "缓存目录不可用");
+        if !fs::metadata(&path).is_ok_and(|m| m.len() == jpeg.len() as u64) {
             store_atomic(&path, jpeg)?;
         }
         Ok(key)
     }
 
-    fn hydrate_track(&mut self, entry: &CachedEntry) -> Track {
-        let (cover, cover_state) = match entry.cover_state {
-            CoverState::Ready => match entry.thumb.as_deref().and_then(|k| self.read_thumb(k)) {
-                Some(bytes) => {
-                    self.stats.thumbs_reused += 1;
-                    (tags::jpeg_data_url(&bytes), CoverState::Ready)
-                }
-                None => (String::new(), CoverState::Pending),
-            },
-            other => (String::new(), other),
-        };
+    fn summary(entry: &CachedEntry) -> Track {
         Track {
             path: entry.path.clone(),
             stamp: entry.stamp.clone(),
             fields: entry.fields.clone(),
             external_ids: Fields::new(),
-            cover,
-            cover_state,
+            cover: String::new(),
+            thumb_key: entry.thumb.clone(),
+            cover_state: entry.cover_state,
             seconds: entry.seconds,
             bitrate: entry.bitrate,
             hz: entry.hz,
@@ -443,6 +434,10 @@ impl Library {
     }
 
     pub fn cache_bytes(&self) -> u64 {
+        self.cache_inventory(|_, _| {})
+    }
+
+    fn cache_inventory(&self, mut visit: impl FnMut(&str, u64)) -> u64 {
         if is_reparse_or_symlink(&self.cache) {
             return 0;
         }
@@ -458,14 +453,12 @@ impl Library {
             && let Ok(read_dir) = fs::read_dir(thumbs)
         {
             for entry in read_dir.flatten() {
-                if owned_thumb_key(&entry.file_name()).is_none() {
-                    continue;
-                }
-                let path = entry.path();
-                if !is_reparse_or_symlink(&path)
+                if let Some(key) = owned_thumb_key(&entry.file_name())
                     && let Ok(meta) = entry.metadata()
                     && meta.is_file()
+                    && !is_link(&meta)
                 {
+                    visit(key, meta.len());
                     total = total.saturating_add(meta.len());
                 }
             }
@@ -564,6 +557,10 @@ impl Library {
                         .as_deref()
                         .is_some_and(|k| evicted_keys.contains(k))
                     {
+                        if let Some(live) = self.entries.get_mut(Path::new(&entry.path)) {
+                            live.thumb = None;
+                            live.cover_state = CoverState::Pending;
+                        }
                         entry.thumb = None;
                         if entry.cover_state == CoverState::Ready {
                             entry.cover_state = CoverState::Pending;
@@ -672,22 +669,19 @@ impl Library {
         &mut self,
         data: &str,
         warning: &mut Option<String>,
-    ) -> (String, CoverState, Option<String>) {
+    ) -> (CoverState, Option<String>) {
         match tags::thumbnail_from_data_url(data) {
             Ok(jpeg) => {
                 self.stats.thumbs_built += 1;
-                let key = match self.write_thumb(&jpeg) {
-                    Ok(k) => Some(k),
+                match self.write_thumb(&jpeg) {
+                    Ok(key) => (CoverState::Ready, Some(key)),
                     Err(e) => {
-                        if warning.is_none() {
-                            *warning = Some(format!("缓存无法保存 · {e}"));
-                        }
-                        None
+                        *warning = Some(format!("缓存无法保存 · {e}"));
+                        (CoverState::Pending, None)
                     }
-                };
-                (tags::jpeg_data_url(&jpeg), CoverState::Ready, key)
+                }
             }
-            Err(_) => (String::new(), CoverState::Unreadable, None),
+            Err(_) => (CoverState::Unreadable, None),
         }
     }
 
@@ -768,14 +762,7 @@ impl Library {
                 {
                     self.stats.cache_hits += 1;
                     cached_entry.touched = self.bump_seq();
-                    let hydrated = self.hydrate_track(&cached_entry);
-                    if hydrated.cover_state == CoverState::Pending
-                        && cached_entry.cover_state == CoverState::Ready
-                    {
-                        cached_entry.cover_state = CoverState::Pending;
-                        cached_entry.thumb = None;
-                    }
-                    tracks.push(hydrated);
+                    tracks.push(Self::summary(&cached_entry));
                     next_entries.insert(path.to_path_buf(), cached_entry);
                     continue;
                 }
@@ -792,9 +779,9 @@ impl Library {
         let cached = tracks.len();
         progress(cached, total);
 
-        let mut parsed_results: Vec<(Track, Option<Vec<u8>>)> = Vec::new();
+        let mut thumb_write_warned = false;
         std::thread::scope(|scope| {
-            let (sender, receiver) = std::sync::mpsc::channel();
+            let (sender, receiver) = std::sync::mpsc::sync_channel(8);
             for chunk in pending.chunks(pending.len().div_ceil(4).max(1)) {
                 let sender = sender.clone();
                 scope.spawn(move || {
@@ -811,7 +798,41 @@ impl Library {
             let mut last = std::time::Instant::now();
             for (i, result) in receiver.into_iter().enumerate() {
                 match result {
-                    Ok(Some(item)) => parsed_results.push(item),
+                    Ok(Some((mut track, thumb_bytes))) => {
+                        self.stats.parsed_tracks += 1;
+                        let thumb = if let Some(jpeg) = thumb_bytes {
+                            self.stats.thumbs_built += 1;
+                            match self.write_thumb(&jpeg) {
+                                Ok(key) => Some(key),
+                                Err(e) => {
+                                    if !thumb_write_warned {
+                                        warnings.push(format!("缓存无法保存 · {e}"));
+                                        thumb_write_warned = true;
+                                    }
+                                    None
+                                }
+                            }
+                        } else {
+                            None
+                        };
+                        let touched = self.bump_seq();
+                        let entry = CachedEntry {
+                            path: track.path.clone(),
+                            stamp: track.stamp.clone(),
+                            fields: track.fields.clone(),
+                            cover_state: track.cover_state,
+                            thumb: thumb.clone(),
+                            seconds: track.seconds,
+                            bitrate: track.bitrate,
+                            hz: track.hz,
+                            size: track.size,
+                            embedded: track.embedded,
+                            touched,
+                        };
+                        next_entries.insert(PathBuf::from(&track.path), entry);
+                        track.thumb_key = thumb;
+                        tracks.push(track);
+                    }
                     Ok(None) => {}
                     Err(e) => warnings.push(e),
                 }
@@ -822,63 +843,39 @@ impl Library {
             }
         });
 
-        let mut thumb_write_warned = false;
-        for (track, thumb_bytes) in parsed_results {
-            self.stats.parsed_tracks += 1;
-            let thumb = if let Some(jpeg) = thumb_bytes {
-                self.stats.thumbs_built += 1;
-                match self.write_thumb(&jpeg) {
-                    Ok(key) => Some(key),
-                    Err(e) => {
-                        if !thumb_write_warned {
-                            warnings.push(format!("缓存无法保存 · {e}"));
-                            thumb_write_warned = true;
-                        }
-                        None
-                    }
-                }
-            } else {
-                None
-            };
-            let touched = self.bump_seq();
-            let entry = CachedEntry {
-                path: track.path.clone(),
-                stamp: track.stamp.clone(),
-                fields: track.fields.clone(),
-                cover_state: track.cover_state,
-                thumb,
-                seconds: track.seconds,
-                bitrate: track.bitrate,
-                hz: track.hz,
-                size: track.size,
-                embedded: track.embedded,
-                touched,
-            };
-            next_entries.insert(PathBuf::from(&track.path), entry);
-            tracks.push(track);
-        }
-
         // Estimate active cache size from currently referenced thumbnails + index (excluding
         // orphaned thumbnails from deleted tracks that persist_full is about to prune).
-        let mut active_thumbs = HashSet::new();
+        let mut sizes = HashMap::new();
+        let mut cache_bytes = self.cache_inventory(|key, len| {
+            if (1..=MAX_THUMB_BYTES).contains(&len) {
+                sizes.insert(key.to_owned(), len);
+            }
+        });
         let mut running_bytes = fs::metadata(self.index_path())
             .map(|m| m.len())
             .unwrap_or(0);
-        if let Some(verified_thumbs) = self.verified_thumbs_dir() {
-            for entry in next_entries.values() {
-                if let Some(key) = entry.thumb.as_deref()
-                    && valid_thumb_key(key)
-                    && active_thumbs.insert(key.to_owned())
-                {
-                    let p = verified_thumbs.join(format!("{THUMB_PREFIX}{key}{THUMB_SUFFIX}"));
-                    if !is_reparse_or_symlink(&p)
-                        && let Ok(meta) = fs::metadata(p)
-                    {
-                        running_bytes = running_bytes.saturating_add(meta.len());
-                    }
-                }
+        for track in &mut tracks {
+            if track.cover_state != CoverState::Ready {
+                track.thumb_key = None;
+                continue;
             }
+            if let Some(size) = track.thumb_key.as_ref().and_then(|k| sizes.get_mut(k)) {
+                // Shared album art counts once, but later rows still need the key.
+                running_bytes = running_bytes.saturating_add(std::mem::take(size));
+                continue;
+            }
+            track.cover_state = CoverState::Pending;
+            track.thumb_key = None;
+            if let Some(entry) = next_entries.get_mut(Path::new(&track.path)) {
+                entry.cover_state = CoverState::Pending;
+                entry.thumb = None;
+            }
+            cache_dirty = true;
         }
+        self.stats.thumbs_reused += tracks[..cached]
+            .iter()
+            .filter(|t| t.thumb_key.is_some())
+            .count();
 
         // Bounded recovery for Pending thumbnails when budget headroom permits.
         // Avoids thrashing under tight budgets (using min_evicted_thumb + JSON field overhead)
@@ -890,10 +887,12 @@ impl Library {
             running_bytes.saturating_add(THUMB_INDEX_OVERHEAD) < self.max_bytes
         };
         if !rebuild && headroom_ok {
-            let mut recovered = 0usize;
+            let mut attempted = 0usize;
             for track in &mut tracks {
-                if recovered >= PENDING_RECOVER_PER_SCAN || track.cover_state != CoverState::Pending
-                {
+                if attempted >= PENDING_RECOVER_PER_SCAN {
+                    break;
+                }
+                if track.cover_state != CoverState::Pending {
                     continue;
                 }
                 if self.min_evicted_thumb > 0
@@ -902,6 +901,7 @@ impl Library {
                     break;
                 }
                 let path = PathBuf::from(&track.path);
+                attempted += 1;
                 let Ok((fresh, thumb_bytes)) = tags::read_summary(&path) else {
                     continue;
                 };
@@ -914,13 +914,12 @@ impl Library {
                     match self.write_thumb(&jpeg) {
                         Ok(key) => {
                             running_bytes = running_bytes.saturating_add(est_len);
-                            track.cover = fresh.cover;
+                            track.thumb_key = Some(key.clone());
                             track.cover_state = CoverState::Ready;
                             if let Some(entry) = next_entries.get_mut(&path) {
                                 entry.cover_state = CoverState::Ready;
                                 entry.thumb = Some(key);
                             }
-                            recovered += 1;
                             cache_dirty = true;
                         }
                         Err(e) => {
@@ -950,11 +949,18 @@ impl Library {
 
         let needs_persist = cache_dirty
             || !self.index_path().try_exists().unwrap_or(false)
-            || self.cache_bytes() > self.max_bytes;
+            || cache_bytes > self.max_bytes;
         if needs_persist {
             let all: Vec<CachedEntry> = self.entries.values().cloned().collect();
             if let Err(e) = self.persist_full(&all) {
                 warnings.push(format!("缓存无法保存 · {e}"));
+            }
+            cache_bytes = self.cache_bytes();
+            for track in &mut tracks {
+                if let Some(entry) = self.entries.get(Path::new(&track.path)) {
+                    track.thumb_key.clone_from(&entry.thumb);
+                    track.cover_state = entry.cover_state;
+                }
             }
         } else {
             self.cleanup_legacy_cache();
@@ -965,7 +971,7 @@ impl Library {
             tracks,
             warnings,
             cache: self.cache.clone(),
-            bytes: self.cache_bytes(),
+            bytes: cache_bytes,
         })
     }
 
@@ -1023,35 +1029,23 @@ impl Library {
                 existing.stamp == expected_stamp && existing.cover_state == saved.cover_state
             });
 
-        let (cover, cover_state, thumb) = if can_reuse_existing {
-            let existing = self.entries.get(path).cloned().unwrap();
-            match existing.cover_state {
-                CoverState::Ready => {
-                    match existing.thumb.as_deref().and_then(|k| self.read_thumb(k)) {
-                        Some(bytes) => {
-                            self.stats.thumbs_reused += 1;
-                            (
-                                tags::jpeg_data_url(&bytes),
-                                CoverState::Ready,
-                                existing.thumb,
-                            )
-                        }
-                        None => (String::new(), CoverState::Pending, None),
-                    }
-                }
-                other => (String::new(), other, None),
+        let (cover_state, thumb) = if can_reuse_existing {
+            let existing = &self.entries[path];
+            if existing.cover_state == CoverState::Ready {
+                self.stats.thumbs_reused += 1;
             }
+            (existing.cover_state, existing.thumb.clone())
         } else if saved.cover_state == CoverState::Ready && !saved.cover.is_empty() {
             self.build_thumb_from_data_url(&saved.cover, &mut warning)
         } else {
-            (String::new(), saved.cover_state, None)
+            (saved.cover_state, None)
         };
 
         let touched = self.bump_seq();
         let entry = CachedEntry {
             path: saved.path.clone(),
             stamp: saved.stamp.clone(),
-            fields: fields.clone(),
+            fields,
             cover_state,
             thumb,
             seconds: saved.seconds,
@@ -1068,19 +1062,7 @@ impl Library {
             warning = Some(format!("缓存无法保存 · {e}"));
         }
 
-        let summary = Track {
-            path: saved.path.clone(),
-            stamp: saved.stamp.clone(),
-            external_ids: Fields::new(),
-            fields,
-            cover,
-            cover_state,
-            seconds: saved.seconds,
-            bitrate: saved.bitrate,
-            hz: saved.hz,
-            size: saved.size,
-            embedded: saved.embedded,
-        };
+        let summary = Self::summary(&self.entries[path]);
         SaveOutcome {
             track: saved,
             summary,

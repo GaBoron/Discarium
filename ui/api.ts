@@ -15,6 +15,7 @@ type EnrichedCandidate = {
 export const api = {
   scan: (add = false, remove: string | null = null, rebuild = false) =>
     invoke<Library>("scan", { add, remove, rebuild }),
+  thumbnail: (key: string) => invoke<ArrayBuffer>("thumbnail", { key }),
   read: (path: string) => invoke<Track>("open_track", { path }),
   save: (t: Track, patch: Fields, cover?: string) =>
     invoke<SaveOutcome>("save", {

@@ -22,6 +22,7 @@ export type Track = {
   externalIds?: Record<string, string>;
   fields: Fields;
   cover: string;
+  thumbKey?: string;
   coverState?: CoverState;
   seconds: number;
   bitrate: number;
@@ -131,16 +132,24 @@ export function mergeTracks(tracks: Track[], updated: Track[]) {
   const byPath = new Map(updated.map((t) => [t.path, t]));
   return tracks.map((t) => byPath.get(t.path) ?? t);
 }
+// Library updates replace track objects, so changed tags invalidate their search text.
+const searchable = new WeakMap<Track, string>();
+
 export function filter(tracks: Track[], query: string, kind: number) {
-  const words = query.toLowerCase().trim().split(/\s+/);
+  const normalized = query.toLowerCase().trim();
+  if (!normalized && !kind) return tracks;
+  const words = normalized.split(/\s+/);
   return tracks.filter((t) => {
     if (kind === 1 && t.fields.title && t.fields.artist && t.fields.album)
       return false;
     if (kind === 2 && hasCover(t)) return false;
     if (kind === 3 && t.embedded) return false;
-    const text = [file(t.path), ...Object.values(t.fields)]
-      .join(" ")
-      .toLowerCase();
+    if (!normalized) return true;
+    let text = searchable.get(t);
+    if (text === undefined) {
+      text = [file(t.path), ...Object.values(t.fields)].join(" ").toLowerCase();
+      searchable.set(t, text);
+    }
     return words.every((w) => text.includes(w));
   });
 }

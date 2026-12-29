@@ -286,7 +286,7 @@ test("preview artwork skips conflicting albums, artists and timings without modi
 import { hasCover, mergeTracks, pickCandidateFields } from "../ui/model.ts";
 
 test("missing cover filter and fill-missing selection share coverState semantics", () => {
-  const ready = { ...a, path: "1.flac", cover: "data:image/jpeg;base64,abc", coverState: "ready" };
+  const ready = { ...a, path: "1.flac", cover: "", thumbKey: "key", coverState: "ready" };
   const unreadable = { ...b, path: "2.flac", cover: "", coverState: "unreadable" };
   const pending = { ...b, path: "3.flac", cover: "", coverState: "pending" };
   const missing = { ...b, path: "4.flac", cover: "", coverState: "none" };
@@ -668,4 +668,63 @@ test("ConcurrencyLimiter enforces true in-flight bound across timeouts and overl
   assert.deepEqual(timedOut.sort(), ["b1-slow1", "b1-slow2"]);
   assert.equal(started.includes("b1-queued"), false);
   assert.equal(limiter.activeCount, 0);
+});
+
+import { trackWindow } from "../ui/library/trackWindow.ts";
+import { createThumbnailCache } from "../ui/library/thumbnails.ts";
+
+test("10k rows keep a bounded window through jumps and search", () => {
+  const tracks = Array.from({ length: 10000 }, (_, i) => ({
+    ...a,
+    path: `track-${i}.wav`,
+  }));
+  for (const top of [0, 345678, 699300]) {
+    const { start, end, before, after } = trackWindow(tracks.length, top, 700);
+    assert.ok(start * 70 <= top && end * 70 >= top + 700);
+    assert.ok(end - start <= 23);
+    assert.equal(before + (end - start) * 70 + after, 700000);
+  }
+  const hits = filter(tracks, "甲 track-9999", 0);
+  assert.deepEqual(hits, [tracks[9999]]);
+  assert.equal(trackWindow(hits.length, 699300, 700).start, 0);
+  const edited = { ...hits[0], fields: { artist: "乙" } };
+  assert.deepEqual(filter([edited], "甲", 0), []);
+});
+
+test("thumbnail requests coalesce, skip stale rows and limit concurrent reads", async () => {
+  const reads = new Map();
+  const subscribe = createThumbnailCache(
+    (key) => new Promise((resolve) => reads.set(key, resolve)),
+  );
+  const seen = [];
+  const cancel = subscribe("shared", () => seen.push("stale"));
+  subscribe("shared", () => seen.push("visible"));
+  cancel();
+  for (let i = 1; i <= 3; i++) subscribe(String(i), () => {});
+  subscribe("offscreen", () => {})();
+  subscribe("next", () => {});
+  assert.equal(reads.size, 4);
+  reads.get("shared")(new ArrayBuffer(8));
+  await Promise.resolve();
+  assert.deepEqual(seen, ["visible"]);
+  assert.ok(reads.has("next") && !reads.has("offscreen"));
+  subscribe("shared", () => seen.push("cached"));
+  assert.deepEqual(seen, ["visible", "cached"]);
+});
+
+test("thumbnail cache evicts by both count and bytes and retries failures", async () => {
+  for (const [size, count] of [[8, 129], [512 * 1024, 9]]) {
+    let reads = 0;
+    const subscribe = createThumbnailCache(async () => {
+      if (++reads === 1) throw new Error("missing");
+      return new ArrayBuffer(size);
+    });
+    subscribe("0", () => {});
+    await Promise.resolve();
+    for (let i = 0; i < count; i++) {
+      await new Promise((resolve) => subscribe(String(i), resolve));
+    }
+    await new Promise((resolve) => subscribe("0", resolve));
+    assert.equal(reads, count + 2);
+  }
 });

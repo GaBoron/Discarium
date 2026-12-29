@@ -146,6 +146,7 @@ fn dummy_track(path: &Path) -> Result<Track> {
         stamp: tags::stamp(path)?,
         fields: tags::Fields::new(),
         cover: String::new(),
+        thumb_key: None,
         cover_state: tags::CoverState::None,
         seconds: 0,
         bitrate: 0,

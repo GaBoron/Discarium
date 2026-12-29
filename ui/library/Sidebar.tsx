@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence, animate, useMotionValue } from "motion/react";
 import { Picker } from "../shared/Picker";
-import { Cover, spring } from "../shared/parts";
+import { spring } from "../shared/parts";
 import {
   title,
   duration,
@@ -21,7 +21,8 @@ import {
   type OrderKey,
   type Track,
 } from "../model";
-const ROW_HEIGHT = 70;
+import { LibraryCover } from "./LibraryCover";
+import { ROW_HEIGHT, trackWindow } from "./trackWindow";
 export function Sidebar({
   hidden,
   tracks,
@@ -44,7 +45,8 @@ export function Sidebar({
   const [menu, toggle] = useState(false);
   const [multi, select] = useState(false);
   const [marks, mark] = useState<string[]>([]);
-  const [limit, setLimit] = useState(75);
+  const [top, setTop] = useState(0);
+  const [height, setHeight] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const [order, setOrder] = useState<OrderKey>(
     () => orderKeys.find((k) => k === localStorage.getItem("order")) || "title",
@@ -61,19 +63,47 @@ export function Sidebar({
     tr("大小"),
   ];
   const locale = document.documentElement.lang;
-  const results = useMemo(
-    () => sortTracks(filter(tracks, q, kind), order, reverse, locale),
-    [tracks, q, kind, order, reverse, locale],
+  const sorted = useMemo(
+    () => sortTracks(tracks, order, reverse, locale),
+    [tracks, order, reverse, locale],
   );
-  const visible = results.slice(0, limit);
-  const activeIndex =
-    !multi && current ? visible.findIndex((t) => t.path === current.path) : -1;
+  const results = useMemo(() => filter(sorted, q, kind), [sorted, q, kind]);
+  // Render the first window immediately when the controls reset scroll position.
+  const controlsKey = JSON.stringify([q, kind, order, reverse]);
+  const previousControls = useRef(controlsKey);
+  const { start, end, before, after } = trackWindow(
+    results.length,
+    previousControls.current === controlsKey ? top : 0,
+    height,
+  );
+  const visible = results.slice(start, end);
+  const previousResults = useRef<Track[]>([]);
+  const changed = previousResults.current !== results;
+  useLayoutEffect(() => {
+    previousResults.current = results;
+  }, [results]);
+  const activeIndex = useMemo(
+    () =>
+      !multi && current
+        ? results.findIndex((t) => t.path === current.path)
+        : -1,
+    [multi, current?.path, results],
+  );
+  useLayoutEffect(() => {
+    const node = list.current!;
+    const resize = () => setHeight(node.clientHeight);
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const highlightY = useMotionValue(0);
   const prevActiveIndex = useRef(-1);
   useLayoutEffect(() => {
-    setLimit(75);
+    previousControls.current = controlsKey;
+    setTop(0);
     list.current?.scrollTo(0, 0);
-  }, [q, kind, order, reverse]);
+  }, [controlsKey]);
   useLayoutEffect(() => {
     const prev = prevActiveIndex.current;
     prevActiveIndex.current = activeIndex;
@@ -89,8 +119,12 @@ export function Sidebar({
       const minY = Math.max(0, container.scrollTop - ROW_HEIGHT);
       const maxY = Math.min(
         container.scrollTop + container.clientHeight,
-        Math.max(0, (visible.length - 1) * ROW_HEIGHT),
+        Math.max(0, (results.length - 1) * ROW_HEIGHT),
       );
+      if (targetY < minY || targetY > maxY) {
+        highlightY.jump(targetY);
+        return;
+      }
       if (startY < minY) startY = minY;
       else if (startY > maxY) startY = maxY;
       if (startY !== highlightY.get()) highlightY.jump(startY);
@@ -105,7 +139,11 @@ export function Sidebar({
     tr("缺少封面"),
     tr("缺少歌词"),
   ];
-  const selected = tracks.filter((t) => marks.includes(t.path));
+  const marked = useMemo(() => new Set(marks), [marks]);
+  const selected = useMemo(
+    () => (marked.size ? tracks.filter((t) => marked.has(t.path)) : []),
+    [tracks, marked],
+  );
   return (
     <aside className="column" inert={hidden}>
       <header data-tauri-drag-region>
@@ -235,14 +273,12 @@ export function Sidebar({
         data-multi={multi}
         layoutScroll
         ref={list}
-        onScroll={(e) => {
-          const n = e.currentTarget;
-          if (
-            n.scrollHeight - n.scrollTop - n.clientHeight < 310 &&
-            limit < results.length
+        style={{ overflowAnchor: "none" }}
+        onScroll={(e) =>
+          setTop(
+            Math.floor(e.currentTarget.scrollTop / ROW_HEIGHT) * ROW_HEIGHT,
           )
-            setLimit(limit + 75);
-        }}
+        }
       >
         <AnimatePresence>
           {activeIndex >= 0 && (
@@ -258,26 +294,33 @@ export function Sidebar({
             />
           )}
         </AnimatePresence>
-        <AnimatePresence mode="popLayout">
+        <div aria-hidden style={{ height: before }} />
+        <AnimatePresence mode="popLayout" custom={changed}>
           {visible.map((t, i) => (
             <motion.button
               layout="position"
-              layoutDependency={i}
+              layoutDependency={start + i}
               key={t.path}
-              initial={{ opacity: 0, x: -14 }}
+              initial={changed ? { opacity: 0, x: -14 } : false}
               animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -18 }}
+              exit="leave"
+              variants={{
+                leave: (animateExit: boolean) =>
+                  animateExit
+                    ? { opacity: 0, x: -18 }
+                    : { opacity: 0, transition: { duration: 0 } },
+              }}
               transition={{
                 opacity: { duration: 0.17, delay: Math.min(i, 9) * 0.016 },
               }}
               className="row"
               aria-pressed={
-                multi ? marks.includes(t.path) : current?.path === t.path
+                multi ? marked.has(t.path) : current?.path === t.path
               }
               onClick={(event) => {
                 if (!multi) return open(t, event.currentTarget);
                 mark(
-                  marks.includes(t.path)
+                  marked.has(t.path)
                     ? marks.filter((p) => p !== t.path)
                     : [...marks, t.path],
                 );
@@ -285,11 +328,11 @@ export function Sidebar({
             >
               <span
                 aria-hidden="true"
-                className={"check " + (marks.includes(t.path) ? "checked" : "")}
+                className={"check " + (marked.has(t.path) ? "checked" : "")}
               >
                 <Check />
               </span>
-              <Cover path={t.path} src={t.cover} coverState={t.coverState} />
+              <LibraryCover key={t.thumbKey} track={t} />
               <span className="grow">
                 <b>{title(t)}</b>
                 <small>
@@ -301,6 +344,7 @@ export function Sidebar({
             </motion.button>
           ))}
         </AnimatePresence>
+        <div aria-hidden style={{ height: after }} />
         <AnimatePresence>
           {!results.length && (
             <motion.p

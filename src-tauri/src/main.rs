@@ -58,6 +58,22 @@ async fn scan(
     .await
 }
 #[tauri::command]
+async fn thumbnail(
+    state: tauri::State<'_, Shared>,
+    key: String,
+) -> Result<tauri::ipc::Response, String> {
+    let shared = state.inner().clone();
+    work(move || {
+        let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+        let bytes = library
+            .read_thumb(&key)
+            .ok_or_else(|| anyhow::anyhow!("缩略图不可用"))?;
+        Ok(tauri::ipc::Response::new(bytes))
+    })
+    .await
+}
+
+#[tauri::command]
 async fn open_track(state: tauri::State<'_, Shared>, path: PathBuf) -> Result<Track, String> {
     let shared = state.inner().clone();
     work(move || {
@@ -291,6 +307,7 @@ fn main() {
             open_release,
             scan,
             open_track,
+            thumbnail,
             allow_preview,
             save,
             backup_status,

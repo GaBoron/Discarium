@@ -512,6 +512,42 @@ fn make_cover_png(seed: u8) -> anyhow::Result<Vec<u8>> {
 }
 
 #[test]
+#[ignore = "creates 10,000 local WAV fixtures for large-library validation"]
+fn large_library_snapshot() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let songs = dir.path().join("songs");
+    fs::create_dir(&songs)?;
+    let sample = dir.path().join("source.wav");
+    write_synthetic_wav(&sample, "Song", "Artist", Some(&make_cover_png(1)?))?;
+    let wav = fs::read(sample)?;
+    for i in 0..10_000 {
+        fs::write(songs.join(format!("{i}.wav")), &wav)?;
+    }
+    let mut lib = library::Library::with_paths(
+        dir.path().join("folders.json"),
+        dir.path().join("cache"),
+        library::DEFAULT_MAX_BYTES,
+    );
+    fs::write(dir.path().join("folders.json"), "[]")?;
+    lib.change(Some(songs), None)?;
+    for rebuild in [true, false] {
+        lib.reset_stats();
+        let start = std::time::Instant::now();
+        let snapshot = lib.scan(rebuild, |_, _| {})?;
+        let elapsed = start.elapsed();
+        let payload = serde_json::to_string(&snapshot)?;
+        eprintln!("rebuild={rebuild}, scan={elapsed:?}, JSON={} bytes", payload.len());
+        assert_eq!(snapshot.tracks.len(), 10_000);
+        assert_eq!(lib.stats.cache_hits, if rebuild { 0 } else { 10_000 });
+        assert!(!payload.contains("data:image/"));
+        let key = snapshot.tracks[0].thumb_key.as_deref().unwrap();
+        assert!(snapshot.tracks.iter().all(|t| t.thumb_key.as_deref() == Some(key)));
+        assert!(lib.read_thumb(key).is_some());
+    }
+    Ok(())
+}
+
+#[test]
 fn library_cache_budget_and_eviction() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let songs = dir.path().join("songs");
@@ -562,6 +598,7 @@ fn library_cache_budget_and_eviction() -> anyhow::Result<()> {
     lib.reset_stats();
     let s3 = lib.scan(true, |_, _| {})?;
     assert_eq!(lib.stats.thumbs_evicted, 1);
+    assert_eq!(s3.tracks.iter().filter(|t| t.thumb_key.is_none()).count(), 1);
     assert_eq!(lib.stats.metadata_evicted, 0);
     assert!(s3.bytes <= lib.max_bytes);
     // Next startup sees all 24 cached (0 re-parsed), 23 Ready + 1 Pending (NOT None!).
@@ -719,9 +756,19 @@ fn library_incremental_writes_and_cover_states() -> anyhow::Result<()> {
     assert_eq!(by_path(&s1.tracks, &p_bad).cover_state, tags::CoverState::Unreadable);
     assert!(by_path(&s1.tracks, &p_bad).cover.is_empty());
 
+    let ready = by_path(&s1.tracks, &p_ok);
+    let key = ready.thumb_key.as_deref().unwrap();
+    assert!(s1.tracks.iter().all(|t| t.cover.is_empty()));
+    assert!(lib.read_thumb("../index-v2.json").is_none());
+    assert!(lib.read_thumb(&"0".repeat(32)).is_none());
+    let jpeg = lib.read_thumb(key).unwrap();
+    assert!(image::load_from_memory(&jpeg).is_ok());
+
     // Consecutive startup scan: 0 parsed, 3 hits, 0 thumbs built, 0 full index writes!
     lib.reset_stats();
-    let _ = lib.scan(false, |_, _| {})?;
+    let warm = lib.scan(false, |_, _| {})?;
+    assert_eq!(by_path(&warm.tracks, &p_ok).thumb_key, ready.thumb_key);
+    assert!(!serde_json::to_string(&warm)?.contains("data:image/"));
     assert_eq!(lib.stats.parsed_tracks, 0);
     assert_eq!(lib.stats.cache_hits, 3);
     assert_eq!(lib.stats.thumbs_built, 0);
@@ -742,7 +789,9 @@ fn library_incremental_writes_and_cover_states() -> anyhow::Result<()> {
     assert!(outcome.warning.is_none());
     assert_eq!(outcome.summary.fields["title"], "Valid Renamed");
     assert_eq!(outcome.summary.cover_state, tags::CoverState::Ready);
-    assert!(!outcome.summary.cover.is_empty());
+    assert!(outcome.summary.cover.is_empty());
+    assert_eq!(outcome.summary.thumb_key.as_deref(), Some(key));
+    assert!(outcome.track.cover.starts_with("data:image/"));
     assert_eq!(lib.stats.thumbs_built, 0);
     assert_eq!(lib.stats.thumbs_reused, 1);
     assert_eq!(lib.stats.delta_appends, 1);
@@ -763,7 +812,8 @@ fn library_incremental_writes_and_cover_states() -> anyhow::Result<()> {
     })?;
     let ext_outcome = lib.record_save(&p_none, &ext_opened.stamp, ext_saved, false);
     assert_eq!(ext_outcome.summary.cover_state, tags::CoverState::Ready);
-    assert!(!ext_outcome.summary.cover.is_empty());
+    assert!(ext_outcome.summary.cover.is_empty());
+    assert_ne!(ext_outcome.summary.thumb_key.as_deref().unwrap(), key);
     assert_eq!(lib.stats.thumbs_built, 1);
     assert_eq!(lib.stats.thumbs_reused, 0);
 

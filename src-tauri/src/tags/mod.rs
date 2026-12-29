@@ -51,6 +51,8 @@ pub struct Track {
     #[serde(rename = "externalIds", default, skip_serializing_if = "Fields::is_empty")]
     pub external_ids: Fields,
     pub cover: String,
+    #[serde(rename = "thumbKey", default, skip_serializing_if = "Option::is_none")]
+    pub thumb_key: Option<String>,
     #[serde(rename = "coverState", default)]
     pub cover_state: CoverState,
     pub seconds: u64,
@@ -141,9 +143,6 @@ pub fn artwork(bytes: &[u8]) -> Result<String> {
         STANDARD.encode(bytes)
     ))
 }
-pub fn jpeg_data_url(bytes: &[u8]) -> String {
-    format!("data:image/jpeg;base64,{}", STANDARD.encode(bytes))
-}
 
 pub fn thumbnail_bytes(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
@@ -196,7 +195,7 @@ fn describe(
         None => (String::new(), CoverState::None, None),
         Some(pic) => match thumbnail_bytes(&pic).and_then(|jpeg| {
             if summary {
-                Ok((jpeg_data_url(&jpeg), Some(jpeg)))
+                Ok((String::new(), Some(jpeg)))
             } else {
                 Ok((artwork(&pic)?, None))
             }
@@ -220,6 +219,7 @@ fn describe(
             fields: fields(&tags, summary),
             external_ids,
             cover,
+            thumb_key: None,
             cover_state,
             stamp: version,
             seconds: p.duration().as_secs(),
