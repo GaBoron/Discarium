@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { ActionBar, Sheet } from "./parts";
-import { text as tr } from "./locale";
+import { ActionBar, Sheet } from "../shared/parts";
+import { text as tr } from "../shared/locale";
 
-export const defaults = {
+const defaults = {
   play: "Space",
   mark: "KeyD",
   finish: "KeyF",

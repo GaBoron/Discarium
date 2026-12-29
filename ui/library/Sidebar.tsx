@@ -1,4 +1,4 @@
-import { text as tr } from "./locale";
+import { text as tr } from "../shared/locale";
 import { useState, useMemo, useRef, useLayoutEffect } from "react";
 import {
   ListFilter,
@@ -10,10 +10,17 @@ import {
   Check,
 } from "lucide-react";
 import { motion, AnimatePresence, animate, useMotionValue } from "motion/react";
-import { Picker } from "./Picker";
-import { orderKeys, sortTracks, type OrderKey } from "./model";
-import { Cover, spring } from "./parts";
-import { title, duration, filter, type Track } from "./model";
+import { Picker } from "../shared/Picker";
+import { Cover, spring } from "../shared/parts";
+import {
+  title,
+  duration,
+  filter,
+  orderKeys,
+  sortTracks,
+  type OrderKey,
+  type Track,
+} from "../model";
 const ROW_HEIGHT = 70;
 export function Sidebar({
   hidden,

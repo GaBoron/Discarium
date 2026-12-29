@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { text as tr, message } from "./locale";
-import { ActionBar, Sheet } from "./parts";
-import { Picker } from "./Picker";
+import { text as tr, message } from "../shared/locale";
+import { ActionBar, Sheet } from "../shared/parts";
+import { Picker } from "../shared/Picker";
 import { LyricCode } from "./LyricCode";
-import { api } from "./model";
+import { api } from "../api";
 import { parseLyrics, renderLyrics, formats, type Lyrics } from "./lyrics";
 
 export function ConvertLyrics({

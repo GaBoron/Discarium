@@ -1,10 +1,10 @@
 import { memo, useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { TransitionItem } from "./parts";
-import { text as tr } from "./locale";
-import { timingClock } from "./lrc";
+import { TransitionItem } from "../shared/parts";
+import { text as tr } from "../shared/locale";
+import { timingClock } from "../lyrics/lrc";
 import { wordsOf, type Score } from "./score";
-import type { Cue } from "./lyrics";
+import type { Cue } from "../lyrics/lyrics";
 
 type Navigation = {
   select: (line: number, word?: number) => void;

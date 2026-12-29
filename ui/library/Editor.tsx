@@ -1,6 +1,7 @@
-import { text as tr, message } from "./locale";
-import { ConvertLyrics } from "./ConvertLyrics";
-import { LyricCode } from "./LyricCode";
+import { api } from "../api";
+import { text as tr, message } from "../shared/locale";
+import { ConvertLyrics } from "../lyrics/ConvertLyrics";
+import { LyricCode } from "../lyrics/LyricCode";
 import { useState } from "react";
 import {
   Search,
@@ -14,7 +15,6 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  api,
   names,
   duration,
   hasCover,
@@ -22,8 +22,8 @@ import {
   file,
   mb,
   type Track,
-} from "./model";
-import { ActionBar, TransitionItem, Cover, FieldsForm } from "./parts";
+} from "../model";
+import { ActionBar, TransitionItem, Cover, FieldsForm } from "../shared/parts";
 export function Editor({
   draft,
   update,

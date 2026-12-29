@@ -6,8 +6,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useReducedMotion } from "motion/react";
-import type { Cue } from "./lyrics";
-import { text as tr } from "./locale";
+import type { Cue } from "../../lyrics/lyrics";
+import { text as tr } from "../../shared/locale";
 import type { PreviewClock } from "./previewClock";
 import { paintVoice } from "./voicePainter";
 import { prepareVoice } from "./pluginMotion";

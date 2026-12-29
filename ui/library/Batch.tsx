@@ -1,8 +1,9 @@
-import { text as tr, message } from "./locale";
+import { api } from "../api";
+import { text as tr, message } from "../shared/locale";
 import { motion, AnimatePresence } from "motion/react";
 import { useState } from "react";
-import { api, names, title, type Track, type Fields } from "./model";
-import { Sheet, FieldsForm } from "./parts";
+import { names, title, type Track, type Fields } from "../model";
+import { Sheet, FieldsForm } from "../shared/parts";
 export function Batch({
   items,
   close,

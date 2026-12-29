@@ -1,6 +1,6 @@
-import type { Cue, Word, Metadata } from "./lyrics";
+import type { Cue, Word, Metadata } from "../lyrics/lyrics";
 
-export type Selection = { line: number; word: number };
+type Selection = { line: number; word: number };
 export type Score = Selection & { lines: Cue[]; metadata?: Metadata };
 
 export const untimed = (text: string): Word => ({

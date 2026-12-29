@@ -40,7 +40,7 @@ import {
   lrcRoles,
   mergeLrcRows,
   rememberLrcRoles,
-} from "../ui/lrc.ts";
+} from "../ui/lyrics/lrc.ts";
 
 test("same-time roles use script and phonetic evidence, preserving parallel voices", () => {
   const classify = (...rows) =>
@@ -140,7 +140,7 @@ import {
   shift,
   stamp,
   wordsOf,
-} from "../ui/score.ts";
+} from "../ui/studio/score.ts";
 test("word timing advances without mutating undo snapshots", () => {
   const empty = { line: 0, word: 0, lines: [newCue("A B"), newCue("C")] };
   const split = segment(empty, ["A ", "B"]);
@@ -171,7 +171,7 @@ import {
   splitWord,
   joinWord,
   arrange,
-} from "../ui/score.ts";
+} from "../ui/studio/score.ts";
 test("annotated imports keep both voices, secondary text and custom word breaks", () => {
   const [cue] = annotated("<>A/B|one|two", "both", false, "|", "/", true);
   assert.ok(cue.bg && cue.duet);
@@ -206,7 +206,7 @@ test("local splits, moves, line breaks and merges preserve timing slots and proj
   assert.equal(cue.words[0].text, "AB");
 });
 
-import { spectrum } from "../ui/spectrum.ts";
+import { spectrum } from "../ui/studio/spectrum.ts";
 test("spectrum maps a 750 Hz test signal to bin 16 and silence to zero", () => {
   const signal = Float32Array.from({ length: 256 }, (_, i) =>
     Math.sin((2 * Math.PI * i * 750) / 12000),
@@ -227,7 +227,7 @@ test("explicit releases and annotated rests leave gaps", () => {
   assert.equal(released.lines[0].words[0].end, 200);
 });
 
-import { lyricUnits, splitLines } from "../ui/score.ts";
+import { lyricUnits, splitLines } from "../ui/studio/score.ts";
 
 test("automatic splitting preserves mixed scripts, punctuation and timing boundaries", () => {
   const text = "「你好！」 Don't café e\u0301lan かな 한글👩‍💻";
@@ -336,7 +336,7 @@ import {
   scoreCandidate,
   splitArtists,
   versionTokens,
-} from "../ui/matching.ts";
+} from "../ui/lookup/matching.ts";
 import { mergeEnrichedSelection } from "../ui/model.ts";
 
 test("matching engine handles multi-artist, version conflicts, ISRC and recording IDs", () => {

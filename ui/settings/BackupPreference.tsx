@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { message, text as tr } from "./locale";
-import { Preference } from "./parts";
+import { message, text as tr } from "../shared/locale";
+import { Preference } from "../shared/parts";
 
 type Status = {
   folder: string;

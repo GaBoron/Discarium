@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "react";
-import type { Cue } from "./lyrics";
+import type { Cue } from "../../lyrics/lyrics";
 import { Spring } from "./pluginMotion";
 
 type Row = {

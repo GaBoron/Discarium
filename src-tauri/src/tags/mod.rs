@@ -1,4 +1,3 @@
-#[path = "tag_audio.rs"]
 mod audio;
 use ItemKey::*;
 use anyhow::{Context, Result, ensure};

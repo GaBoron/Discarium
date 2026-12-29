@@ -899,31 +899,6 @@ body:has(> .cover-flight) .sleeve {
   line-height: 2;
   margin-bottom: 14px;
 }
-.cues {
-  margin-top: 10px;
-}
-.cues button {
-  width: 100%;
-  justify-content: flex-start;
-  text-align: left;
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-  padding: 11px;
-}
-.cues small {
-  flex: none;
-  width: 84px;
-  font-variant-numeric: tabular-nums;
-}
-.cues [aria-pressed="true"],
-.cues [aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--tint);
-  color: var(--blue);
-}
-.cues [aria-pressed="true"] small {
-  color: inherit;
-}
-
 .counter {
   position: relative;
   padding-inline: 16px;

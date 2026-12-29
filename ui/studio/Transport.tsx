@@ -1,7 +1,8 @@
+import { api } from "../api";
 import { createPortal } from "react-dom";
-import { ExpandablePanel } from "./parts";
-import { PreviewClock } from "./previewClock";
-import { PlaybackPreview } from "./PlaybackPreview";
+import { ExpandablePanel } from "../shared/parts";
+import { PreviewClock } from "./preview/previewClock";
+import { PlaybackPreview } from "./preview/PlaybackPreview";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   AudioLines,
@@ -11,10 +12,10 @@ import {
   SkipBack,
   SkipForward,
 } from "lucide-react";
-import { text as tr, message } from "./locale";
-import { api, type Track } from "./model";
-import type { Cue } from "./lyrics";
-import { timingClock } from "./lrc";
+import { text as tr, message } from "../shared/locale";
+import type { Track } from "../model";
+import type { Cue } from "../lyrics/lyrics";
+import { timingClock } from "../lyrics/lrc";
 import { chord, keyName, type Bindings } from "./StudioOptions";
 import { Timeline } from "./Timeline";
 

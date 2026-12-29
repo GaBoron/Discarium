@@ -1,6 +1,7 @@
-import { BackupPreference } from "./BackupPreference";
-import { WindowControls } from "./WindowControls";
-import { text as tr, message } from "./locale";
+import { api } from "./api";
+import { BackupPreference } from "./settings/BackupPreference";
+import { WindowControls } from "./shared/WindowControls";
+import { text as tr, message } from "./shared/locale";
 import { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -19,7 +20,6 @@ import {
   AudioLines,
 } from "lucide-react";
 import {
-  api,
   diff,
   file,
   mergeTracks,
@@ -27,18 +27,18 @@ import {
   type Library,
   type Track,
 } from "./model";
-import { UpdatePreference } from "./UpdatePreference";
-import { spring, Sheet, Preference } from "./parts";
-import { Picker } from "./Picker";
-import { Sidebar } from "./Sidebar";
-import { ConvertLyrics } from "./ConvertLyrics";
-import { Editor } from "./Editor";
-import { Lookup } from "./Lookup";
-import { Studio } from "./Studio";
-import { Batch } from "./Batch";
+import { UpdatePreference } from "./settings/UpdatePreference";
+import { spring, Sheet, Preference } from "./shared/parts";
+import { Picker } from "./shared/Picker";
+import { Sidebar } from "./library/Sidebar";
+import { ConvertLyrics } from "./lyrics/ConvertLyrics";
+import { Editor } from "./library/Editor";
+import { Lookup } from "./lookup/Lookup";
+import { Studio } from "./studio/Studio";
+import { Batch } from "./library/Batch";
 import "./style.css";
-import "./tips";
-import { focusCover } from "./coverMotion";
+import "./shared/tips";
+import { focusCover } from "./library/coverMotion";
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 const win = getCurrentWindow();
 document.documentElement.lang =

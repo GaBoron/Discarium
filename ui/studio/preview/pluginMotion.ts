@@ -1,5 +1,5 @@
 import base64 from "virtual:lyric-motion";
-import type { Cue } from "./lyrics";
+import type { Cue } from "../../lyrics/lyrics";
 
 type Engine = {
   memory: WebAssembly.Memory;

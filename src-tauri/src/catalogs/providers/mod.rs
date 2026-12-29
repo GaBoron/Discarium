@@ -1,4 +1,3 @@
-#[path = "qq.rs"]
 pub mod qq;
 use super::{Candidate, candidate, client, cover_url, get, text};
 use crate::online::{epoch_to_date, is_valid_isrc, parse_itunes_results};

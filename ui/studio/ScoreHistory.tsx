@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { Trash2, Save } from "lucide-react";
-import type { Score } from "./score";
-import { wordsOf } from "./score";
-import { text as tr } from "./locale";
-import { Sheet } from "./parts";
+import { wordsOf, type Score } from "./score";
+import { text as tr } from "../shared/locale";
+import { Sheet } from "../shared/parts";
 
 type Snapshot = { date: number; path: string; score: Score };
 const storage = "studioSnapshots.v1";

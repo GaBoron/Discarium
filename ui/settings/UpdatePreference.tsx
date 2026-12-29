@@ -3,8 +3,8 @@ import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence } from "motion/react";
 import { Download, ExternalLink, RefreshCw } from "lucide-react";
-import { message, text as tr } from "./locale";
-import { Preference, TransitionItem } from "./parts";
+import { message, text as tr } from "../shared/locale";
+import { Preference, TransitionItem } from "../shared/parts";
 
 type Update =
   | { status: "current" | "unpublished" }

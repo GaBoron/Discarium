@@ -6,7 +6,7 @@ export type GlyphMask = {
   alpha: Uint8ClampedArray;
   halo: Uint8ClampedArray;
 };
-export type Glyph = {
+type Glyph = {
   mask: GlyphMask;
   x: number;
   y: number;

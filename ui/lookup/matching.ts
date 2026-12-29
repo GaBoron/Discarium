@@ -1,4 +1,4 @@
-export type ExternalIds = Record<string, string>;
+type ExternalIds = Record<string, string>;
 
 export type TrackQuery = {
   title: string;
@@ -9,7 +9,7 @@ export type TrackQuery = {
   externalIds?: ExternalIds;
 };
 
-export type MatchCandidateInput = {
+type MatchCandidateInput = {
   id: string | null;
   source: string;
   fields: Record<string, string>;
@@ -18,7 +18,7 @@ export type MatchCandidateInput = {
   qualityHint?: string;
 };
 
-export type MatchConfidence = "exact" | "high" | "low" | "conflict";
+type MatchConfidence = "exact" | "high" | "low" | "conflict";
 
 export type CandidateScore = {
   score: number;
@@ -37,7 +37,7 @@ export type CandidateScore = {
   confidence: MatchConfidence;
 };
 
-export type LyricsGranularity = "plain" | "line" | "word";
+type LyricsGranularity = "plain" | "line" | "word";
 
 export type LyricsQualityProfile = {
   granularity: LyricsGranularity;
@@ -88,7 +88,7 @@ const INSTRUMENTAL_NOTICES = new Set([
   "thisisaninstrumentalpleaseenjoy",
 ]);
 
-export const SOURCE_PRIORITY: Record<string, number> = {
+const SOURCE_PRIORITY: Record<string, number> = {
   AMLL: 0,
   QQ音乐: 1,
   酷狗音乐: 2,
@@ -106,7 +106,7 @@ export const SOURCE_PRIORITY: Record<string, number> = {
   "Apple Music · 日本": 14,
 };
 
-export function normalizeText(value: string): string {
+function normalizeText(value: string): string {
   return (value || "")
     .normalize("NFKC")
     .toLowerCase()
@@ -117,7 +117,7 @@ export function normalizeText(value: string): string {
     .replace(/\s+/g, " ");
 }
 
-export function compactText(value: string): string {
+function compactText(value: string): string {
   return normalizeText(value).replace(/\s+/g, "");
 }
 
@@ -220,7 +220,7 @@ function levenshtein(a: string, b: string): number {
   return prev[b.length];
 }
 
-export function textSimilarity(leftRaw: string, rightRaw: string): number {
+function textSimilarity(leftRaw: string, rightRaw: string): number {
   const ln = normalizeText(leftRaw);
   const rn = normalizeText(rightRaw);
   if (!ln && !rn) return 1.0;
@@ -549,7 +549,7 @@ type ParsedLine = {
   roman: boolean;
 };
 
-export type ParsedLyricDocument = {
+type ParsedLyricDocument = {
   format: string;
   lines: {
     words: { text: string; start: number | null; end: number | null }[];
@@ -1034,7 +1034,7 @@ export function compareQuality(
   );
 }
 
-export type RankedCandidate = {
+type RankedCandidate = {
   source: string;
   match: CandidateScore;
   verifiedQuality?: LyricsQualityProfile;

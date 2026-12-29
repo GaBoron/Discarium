@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { text as tr } from "./locale";
-import { clock } from "./lrc";
-import type { Cue } from "./lyrics";
+import { text as tr } from "../shared/locale";
+import { clock } from "../lyrics/lrc";
+import type { Cue } from "../lyrics/lyrics";
 
 import { spectrogram } from "./spectrum";
 async function peaks(url: string, signal: AbortSignal) {

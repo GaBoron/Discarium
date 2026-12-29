@@ -5,7 +5,7 @@ mod backups {
     }
     pub use regression::failures;
 }
-#[path = "../src-tauri/src/catalogs.rs"]
+#[path = "../src-tauri/src/catalogs/mod.rs"]
 mod catalogs;
 #[path = "../src-tauri/src/codecs.rs"]
 mod codecs;
@@ -19,7 +19,7 @@ mod lyrics;
 mod online;
 #[path = "../src-tauri/src/owned.rs"]
 mod owned;
-#[path = "../src-tauri/src/tags.rs"]
+#[path = "../src-tauri/src/tags/mod.rs"]
 mod tags;
 use std::{fs, process::Command};
 #[test]

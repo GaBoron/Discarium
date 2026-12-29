@@ -25,7 +25,7 @@ import {
 import { xml } from "@codemirror/lang-xml";
 import { tags } from "@lezer/highlight";
 import { lrcRoles, type LyricRole } from "./lrc";
-import { text as tr } from "./locale";
+import { text as tr } from "../shared/locale";
 import "./code.css";
 
 const external = Annotation.define<boolean>();

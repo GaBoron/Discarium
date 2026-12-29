@@ -1,5 +1,5 @@
-import { ExpandablePanel, TransitionItem } from "./parts";
-import { WindowControls } from "./WindowControls";
+import { ExpandablePanel, TransitionItem } from "../shared/parts";
+import { WindowControls } from "../shared/WindowControls";
 import { useCallback, useEffect, useReducer, useState, useRef } from "react";
 import {
   ArrowLeft,
@@ -16,9 +16,14 @@ import {
   PanelRight,
 } from "lucide-react";
 import { AnimatePresence } from "motion/react";
-import { text as tr, message } from "./locale";
-import { title, type Track } from "./model";
-import { parseLyrics, renderLyrics, type Metadata, type Cue } from "./lyrics";
+import { text as tr, message } from "../shared/locale";
+import { title, type Track } from "../model";
+import {
+  parseLyrics,
+  renderLyrics,
+  type Metadata,
+  type Cue,
+} from "../lyrics/lyrics";
 import {
   history,
   identifyRows,
@@ -31,12 +36,12 @@ import {
   type Score,
 } from "./score";
 import { TimingGrid } from "./TimingGrid";
-import { Lookup } from "./Lookup";
+import { Lookup } from "../lookup/Lookup";
 import { ScoreHistory } from "./ScoreHistory";
 import { CueTools } from "./CueTools";
 import { ImportText } from "./ImportText";
 import { StudioOptions, loadKeys, keyName } from "./StudioOptions";
-import { ConvertLyrics } from "./ConvertLyrics";
+import { ConvertLyrics } from "../lyrics/ConvertLyrics";
 import { Transport } from "./Transport";
 import "./studio.css";
 

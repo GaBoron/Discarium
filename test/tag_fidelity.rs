@@ -171,7 +171,7 @@ fn ape_descriptor_and_custom_item() -> Result<()> {
     Ok(())
 }
 
-#[path = "../src-tauri/src/tag_audio.rs"]
+#[path = "../src-tauri/src/tags/audio.rs"]
 mod audio;
 
 #[test]

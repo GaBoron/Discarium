@@ -13,7 +13,7 @@ import {
   Scissors,
   Combine,
 } from "lucide-react";
-import { text as tr } from "./locale";
+import { text as tr } from "../shared/locale";
 import {
   arrange,
   joinWord,

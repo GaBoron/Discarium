@@ -1,12 +1,12 @@
-import { text as tr, message } from "./locale";
-import { LyricCode, LyricLegend } from "./LyricCode";
-import { parseLyrics, renderLyrics } from "./lyrics";
-import { Picker } from "./Picker";
+import { api } from "../api";
+import { text as tr, message } from "../shared/locale";
+import { LyricCode, LyricLegend } from "../lyrics/LyricCode";
+import { parseLyrics, renderLyrics } from "../lyrics/lyrics";
+import { Picker } from "../shared/Picker";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { Search, ChevronLeft, Check, ArrowDownToLine } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  api,
   previewCovers,
   pickCandidateFields,
   mergeEnrichedSelection,
@@ -15,7 +15,7 @@ import {
   title,
   type Track,
   type Candidate,
-} from "./model";
+} from "../model";
 import {
   ConcurrencyLimiter,
   LruCache,
@@ -30,7 +30,7 @@ import {
   type LyricsQualityProfile,
   type TrackQuery,
 } from "./matching";
-import { Cover, Sheet } from "./parts";
+import { Cover, Sheet } from "../shared/parts";
 
 const lyricSources = [
   "AMLL",

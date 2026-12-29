@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { api } from "./model";
-import { text as tr, message } from "./locale";
-import { Sheet } from "./parts";
-import { Picker } from "./Picker";
+import { api } from "../api";
+import { text as tr, message } from "../shared/locale";
+import { Sheet } from "../shared/parts";
+import { Picker } from "../shared/Picker";
 import { annotated, type Layout } from "./score";
-import type { Cue } from "./lyrics";
+import type { Cue } from "../lyrics/lyrics";
 const layouts: Record<Layout, string> = {
   single: "原文",
   translation: "原文和翻译",

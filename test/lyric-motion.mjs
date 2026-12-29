@@ -9,7 +9,7 @@ before(async () => {
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   });
-  motion = await server.ssrLoadModule("/ui/pluginMotion.ts");
+  motion = await server.ssrLoadModule("/ui/studio/preview/pluginMotion.ts");
 });
 after(async () => server?.close());
 
@@ -80,7 +80,7 @@ test("rest markers and combining characters share the correct frame layout", () 
 });
 
 test("sparse audio readings produce continuous frames at playback speed", async () => {
-  const { PreviewClock } = await server.ssrLoadModule("/ui/previewClock.ts");
+  const { PreviewClock } = await server.ssrLoadModule("/ui/studio/preview/previewClock.ts");
   for (const hz of [60, 120]) {
     for (const speed of [0.5, 0.75, 1]) {
       const clock = new PreviewClock();
@@ -107,7 +107,7 @@ test("sparse audio readings produce continuous frames at playback speed", async 
 });
 
 test("stalled audio stops extrapolating and a seek resets the estimate", async () => {
-  const { PreviewClock } = await server.ssrLoadModule("/ui/previewClock.ts");
+  const { PreviewClock } = await server.ssrLoadModule("/ui/studio/preview/previewClock.ts");
   const clock = new PreviewClock();
   clock.reset(0, 0);
   for (let i = 1; i <= 100; i++) clock.advance(0, i * 10, 1);
@@ -157,7 +157,7 @@ function rasterFixture() {
 }
 
 test("a single soft sweep crosses unequal glyph widths without restarting", async () => {
-  const { paintFrame } = await server.ssrLoadModule("/ui/glyphRaster.ts");
+  const { paintFrame } = await server.ssrLoadModule("/ui/studio/preview/glyphRaster.ts");
   const { image, glyph, pixel } = rasterFixture();
   const words = [
     {
@@ -176,7 +176,7 @@ test("a single soft sweep crosses unequal glyph widths without restarting", asyn
 });
 
 test("subpixel rise continues after a short note and releases without snapping", async () => {
-  const { paintFrame } = await server.ssrLoadModule("/ui/glyphRaster.ts");
+  const { paintFrame } = await server.ssrLoadModule("/ui/studio/preview/glyphRaster.ts");
   const { image, glyph, center } = rasterFixture();
   const words = [{ width: 16, glyphs: [glyph] }];
   const voice = motion.prepareVoice(
@@ -213,7 +213,7 @@ test("subpixel rise continues after a short note and releases without snapping",
 });
 
 test("reduced motion preserves brightness while disabling positional movement", async () => {
-  const { paintFrame } = await server.ssrLoadModule("/ui/glyphRaster.ts");
+  const { paintFrame } = await server.ssrLoadModule("/ui/studio/preview/glyphRaster.ts");
   const { image, glyph, pixel, center } = rasterFixture();
   const words = [{ width: 16, glyphs: [glyph] }];
   const values = [0, 0.5, 1].map((level) => {

@@ -1,6 +1,4 @@
-#[path = "indexes.rs"]
 pub mod indexes;
-#[path = "providers.rs"]
 pub mod providers;
 use crate::online::{Candidate, client, text, unescape_html};
 use crate::tags::Fields;
