@@ -40,6 +40,20 @@ impl Song {
     }
 }
 
+#[derive(Clone, Debug)]
+pub enum NewItem {
+    Ready(Song),
+    Failed { path: String, detail: String },
+}
+impl NewItem {
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Ready(song) => &song.path,
+            Self::Failed { path, .. } => path,
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {

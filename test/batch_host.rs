@@ -133,3 +133,98 @@ fn read_only_job() -> Result<()> {
     assert_eq!(tags::read(&path, false)?.fields["album"], "Manual");
     Ok(())
 }
+
+fn minimal_wav() -> Vec<u8> {
+    let sample_rate: u32 = 8000;
+    let data_len: u32 = 8000;
+    let mut wav = Vec::with_capacity(44 + data_len as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36 + data_len).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&sample_rate.to_le_bytes());
+    wav.extend_from_slice(&sample_rate.to_le_bytes()); // byte rate
+    wav.extend_from_slice(&1u16.to_le_bytes()); // block align
+    wav.extend_from_slice(&8u16.to_le_bytes()); // bits per sample
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    wav.resize(44 + data_len as usize, 128);
+    wav
+}
+
+#[test]
+fn create_isolates_snapshot_failures() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let music = dir.path().join("music");
+    let app = dir.path().join("app");
+    fs::create_dir(&music)?;
+    fs::create_dir(&app)?;
+    let wav = minimal_wav();
+    let good = music.join("a_good.wav");
+    let missing = music.join("b_missing.wav");
+    let corrupt = music.join("c_corrupt.wav");
+    fs::write(&good, &wav)?;
+    fs::write(&missing, &wav)?;
+    fs::write(&corrupt, &wav)?;
+
+    let mut lib = Library::with_paths(app.join("settings.json"), app.join("cache"), 1024 * 1024);
+    fs::write(&lib.config, serde_json::to_vec(&[&music])?)?;
+    lib.scan(false, |_, _| {})?;
+
+    // Mutate after scan: remove one file and corrupt another.
+    fs::remove_file(&missing)?;
+    fs::write(&corrupt, b"not a valid audio file")?;
+
+    let shared = Arc::new(Mutex::new(lib));
+    let pool = Pool::new(
+        Store::open(&app)?,
+        Matcher(Synthetic(Catalog(shared.clone()))),
+    )?;
+    let service = Service(Arc::new(Mutex::new(Some(Arc::new(pool)))));
+    let call = |v| service.handle(shared.clone(), serde_json::from_value(v)?);
+
+    // Unauthorized path still fails the entire creation request.
+    assert!(
+        call(json!({
+            "op": "create",
+            "paths": [app.join("settings.json")],
+            "options": {"fields": ["album"], "sources": ["LRCLIB"]}
+        }))
+        .is_err()
+    );
+
+    // Authorized paths with missing/corrupt files succeed and isolate failures.
+    let Reply::Id(job) = call(json!({
+        "op": "create",
+        "options": {"fields": ["album"], "sources": ["LRCLIB"]}
+    }))?
+    else {
+        panic!()
+    };
+    let Reply::Page(rows) = call(json!({"op": "page", "job": job, "after": 0, "limit": 10}))?
+    else {
+        panic!()
+    };
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0].state, "pending");
+    assert_eq!(rows[0].song.path, good.to_string_lossy());
+    assert_eq!(rows[1].state, "permanent");
+    assert_eq!(rows[1].song.path, missing.to_string_lossy());
+    assert_eq!(rows[1].result.as_ref().unwrap()["error"], "snapshot");
+    assert!(
+        rows[1].result.as_ref().unwrap()["detail"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("无法读取："))
+    );
+    assert_eq!(rows[2].state, "permanent");
+    assert_eq!(rows[2].song.path, corrupt.to_string_lossy());
+    assert_eq!(rows[2].result.as_ref().unwrap()["error"], "snapshot");
+    assert!(
+        rows[2].result.as_ref().unwrap()["detail"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("无法读取："))
+    );
+    Ok(())
+}

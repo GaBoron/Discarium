@@ -129,22 +129,42 @@ impl Service {
                     Some(paths) => paths,
                     None => lock(&library)?.allowed.iter().cloned().collect(),
                 };
-                let mut songs = Vec::new();
+                let mut items = Vec::new();
                 let mut bytes = 0;
                 for path in paths {
-                    let song = snapshot(&library, &path, &options)
-                        .with_context(|| format!("无法读取 {}", path.display()))?;
-                    if !song.eligible(&options) {
-                        continue;
-                    }
-                    bytes += serde_json::to_vec(&song)?.len();
+                    lock(&library)?.check(&path)?;
+                    let (item, size) = match tags::batch_snapshot(&path, &options) {
+                        Ok(song) => {
+                            if !song.eligible(&options) {
+                                continue;
+                            }
+                            let size = serde_json::to_vec(&song)?.len();
+                            (NewItem::Ready(song), size)
+                        }
+                        Err(err) => {
+                            let path_str = path.to_string_lossy().into_owned();
+                            let stub = Song {
+                                path: path_str.clone(),
+                                ..Default::default()
+                            };
+                            let size = serde_json::to_vec(&stub)?.len();
+                            (
+                                NewItem::Failed {
+                                    path: path_str,
+                                    detail: format!("无法读取：{err:#}"),
+                                },
+                                size,
+                            )
+                        }
+                    };
+                    bytes += size;
                     ensure!(
-                        songs.len() < 10000 && bytes <= 16 * 1024 * 1024,
+                        items.len() < 10000 && bytes <= 16 * 1024 * 1024,
                         "任务过大，请分批选择"
                     );
-                    songs.push(song);
+                    items.push(item);
                 }
-                Ok(Reply::Id(pool.store()?.create(options, songs)?))
+                Ok(Reply::Id(pool.store()?.create_items(options, items)?))
             }
             Request::Control { job, action } => {
                 if matches!(action, Action::Start | Action::Resume | Action::Retry(_)) {

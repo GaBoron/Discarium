@@ -241,3 +241,55 @@ fn drafts_are_read_only_and_recording_first() -> anyhow::Result<()> {
     assert_eq!(pool.store()?.job(id)?.counts["permanent"], 1);
     Ok(())
 }
+
+#[test]
+fn failed_snapshot_items_do_not_block_other_items() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let pool = Pool::new(Store::open(dir.path())?, Matcher(Fake))?;
+    let mut good = songs(1).pop().unwrap();
+    good.path = "b.mp3".into();
+    good.fields.insert("title".into(), "studio".into());
+    good.fields.insert("artist".into(), "A / B".into());
+    good.seconds = 120;
+    let id = pool.store()?.create_items(
+        options(),
+        vec![
+            NewItem::Failed {
+                path: "a.mp3".into(),
+                detail: "无法读取：file missing".into(),
+            },
+            NewItem::Ready(good),
+        ],
+    )?;
+    assert_eq!(pool.store()?.job(id)?.counts["permanent"], 1);
+    assert_eq!(pool.store()?.job(id)?.counts["pending"], 1);
+    pool.control(id, Action::Start)?;
+    wait_for(|| pool.store().unwrap().job(id).unwrap().state == "completed");
+    let rows = pool.store()?.page(id, 0, 10)?;
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].song.path, "a.mp3");
+    assert_eq!(rows[0].state, "permanent");
+    assert_eq!(rows[0].result.as_ref().unwrap()["error"], "snapshot");
+    assert_eq!(
+        rows[0].result.as_ref().unwrap()["detail"],
+        "无法读取：file missing"
+    );
+    assert_eq!(rows[1].song.path, "b.mp3");
+    assert_eq!(rows[1].state, "review");
+    // Unsnapshotted failed items cannot be retried in place.
+    assert!(pool.control(id, Action::Retry(rows[0].id)).is_err());
+
+    // A job where every item failed snapshot completes cleanly on Start.
+    let all_failed = pool.store()?.create_items(
+        options(),
+        vec![NewItem::Failed {
+            path: "gone.mp3".into(),
+            detail: "无法读取：gone".into(),
+        }],
+    )?;
+    pool.control(all_failed, Action::Start)?;
+    let job = pool.store()?.job(all_failed)?;
+    assert_eq!(job.state, "completed");
+    assert_eq!(job.counts["permanent"], 1);
+    Ok(())
+}

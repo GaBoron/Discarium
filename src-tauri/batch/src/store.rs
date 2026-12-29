@@ -1,8 +1,22 @@
 use super::*;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{fs::File, path::Path};
+
+const MAX_FAILURE_DETAIL_BYTES: usize = 1024;
+
+fn truncate_utf8(text: &str, max_bytes: usize) -> &str {
+    if text.len() <= max_bytes {
+        return text;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
 
 pub struct Store {
     db: Connection,
@@ -57,22 +71,49 @@ impl Store {
         Ok(Self { db, _owner: owner })
     }
 
-    pub fn create(&mut self, options: Options, mut songs: Vec<Song>) -> Result<i64> {
+    pub fn create(&mut self, options: Options, songs: Vec<Song>) -> Result<i64> {
+        self.create_items(options, songs.into_iter().map(NewItem::Ready).collect())
+    }
+
+    pub fn create_items(&mut self, options: Options, mut items: Vec<NewItem>) -> Result<i64> {
         ensure!(
             !options.fields.is_empty() && !options.sources.is_empty(),
             "未选择字段或来源"
         );
-        songs.retain(|s| s.eligible(&options));
-        songs.sort_by(|a, b| a.path.cmp(&b.path));
-        songs.dedup_by(|a, b| a.path == b.path);
+        items.retain(|item| match item {
+            NewItem::Ready(song) => song.eligible(&options),
+            NewItem::Failed { .. } => true,
+        });
+        items.sort_by(|a, b| a.path().cmp(b.path()));
+        items.dedup_by(|a, b| a.path() == b.path());
         ensure!(
-            (1..=10000).contains(&songs.len()),
+            (1..=10000).contains(&items.len()),
             "符合条件的曲目数量应为 1–10000"
         );
+        let mut prepared = Vec::with_capacity(items.len());
         let mut hash = Sha256::new();
         hash.update(serde_json::to_vec(&options)?);
-        for song in &songs {
-            hash.update(serde_json::to_vec(song)?);
+        for item in items {
+            match item {
+                NewItem::Ready(song) => {
+                    let raw_song = serde_json::to_string(&song)?;
+                    hash.update(raw_song.as_bytes());
+                    prepared.push((raw_song, "pending", None));
+                }
+                NewItem::Failed { path, detail } => {
+                    let song = Song {
+                        path,
+                        ..Default::default()
+                    };
+                    let raw_song = serde_json::to_string(&song)?;
+                    let detail = truncate_utf8(&detail, MAX_FAILURE_DETAIL_BYTES);
+                    let raw_result = json!({"error": "snapshot", "detail": detail}).to_string();
+                    hash.update(b"failed\0");
+                    hash.update(raw_song.as_bytes());
+                    hash.update(raw_result.as_bytes());
+                    prepared.push((raw_song, "permanent", Some(raw_result)));
+                }
+            }
         }
         let key = hash.finalize().to_vec();
         let tx = self.db.transaction()?;
@@ -105,17 +146,24 @@ impl Store {
         )?;
         let id = tx.last_insert_rowid();
         let mut bytes = 0;
+        let mut used: i64 = 0;
         {
-            let mut insert = tx.prepare("INSERT INTO items(job,id,song) VALUES(?,?,?)")?;
-            for (i, s) in songs.iter().enumerate() {
-                let raw = serde_json::to_string(s)?;
-                bytes += raw.len();
+            let mut insert =
+                tx.prepare("INSERT INTO items(job,id,song,state,result) VALUES(?,?,?,?,?)")?;
+            for (i, (raw_song, state, raw_result)) in prepared.iter().enumerate() {
+                bytes += raw_song.len();
                 ensure!(
-                    raw.len() <= 65536 && bytes <= 16 * 1024 * 1024,
+                    raw_song.len() <= 65536 && bytes <= 16 * 1024 * 1024,
                     "曲目快照过大"
                 );
-                insert.execute(params![id, i as i64 + 1, raw])?;
+                if let Some(result) = raw_result {
+                    used += result.len() as i64;
+                }
+                insert.execute(params![id, i as i64 + 1, raw_song, state, raw_result])?;
             }
+        }
+        if used > 0 {
+            tx.execute("UPDATE jobs SET used=? WHERE id=?", params![used, id])?;
         }
         tx.commit()?;
         Ok(id)
@@ -126,7 +174,14 @@ impl Store {
         let state: String =
             tx.query_row("SELECT state FROM jobs WHERE id=?", [id], |r| r.get(0))?;
         let next = match (action, state.as_str()) {
-            (Action::Start, "created") | (Action::Resume, "paused") => "running",
+            (Action::Start, "created") | (Action::Resume, "paused") => {
+                let has_pending: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM items WHERE job=? AND state='pending')",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                if has_pending { "running" } else { "completed" }
+            }
             (Action::Pause, "running") => {
                 tx.execute(
                     "UPDATE items SET state='pending' WHERE job=? AND state='processing'",
@@ -140,7 +195,16 @@ impl Store {
                 "cancelled"
             }
             (Action::Retry(item), "running" | "completed" | "paused") => {
-                ensure!(tx.execute("UPDATE items SET state='pending',result=NULL,elapsed=0 WHERE job=? AND id=? AND state IN ('temporary','permanent','unmatched','ambiguous','review')",params![id,item])?==1,"不可重试");
+                ensure!(
+                    tx.execute(
+                        "UPDATE items SET state='pending',result=NULL,elapsed=0 \
+                         WHERE job=? AND id=? \
+                         AND state IN ('temporary','permanent','unmatched','ambiguous','review') \
+                         AND json_extract(song, '$.stamp') != ''",
+                        params![id, item]
+                    )? == 1,
+                    "不可重试"
+                );
                 if state == "paused" {
                     "paused"
                 } else {
