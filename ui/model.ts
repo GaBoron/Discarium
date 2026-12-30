@@ -81,7 +81,8 @@ export function previewCovers(rows: Candidate[]) {
   });
 }
 
-export const file = (path: string) => path.split(/[\\/]/).pop()!;
+export const file = (path: string) =>
+  path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 export const title = (t: Track) =>
   t.fields.title || file(t.path).replace(/\.[^.]+$/, "");
 export const duration = (seconds: number) =>
@@ -173,20 +174,35 @@ export function sortTracks(
     numeric: true,
     sensitivity: "base",
   });
-  function value(t: Track) {
-    if (key === "title") return title(t);
-    if (key === "file") return file(t.path);
-    if (key === "seconds" || key === "size") return t[key];
-    return t.fields[key] || "";
+  const direction = reverse ? -1 : 1;
+  const compare = collator.compare;
+  const byTitle = (a: Track, b: Track) => compare(title(a), title(b));
+  if (key === "title" && tracks.every((t) => t.fields.title))
+    return [...tracks].sort(
+      (a, b) => direction * compare(a.fields.title, b.fields.title),
+    );
+  if (key === "seconds" || key === "size")
+    return [...tracks].sort(
+      (a, b) => direction * (a[key] - b[key]) || byTitle(a, b),
+    );
+
+  // File names and fallback titles require path parsing. Resolve them once per row.
+  if (key === "title" || key === "file") {
+    const rows = tracks.map((track) => ({
+      track,
+      value: key === "title" ? title(track) : file(track.path),
+    }));
+    rows.sort(({ track: a, value: x }, { track: b, value: y }) => {
+      if (x === "" || y === "") return Number(x === "") - Number(y === "");
+      const diff = direction * compare(x, y);
+      return key === "title" ? diff : diff || byTitle(a, b);
+    });
+    return rows.map(({ track }) => track);
   }
   return [...tracks].sort((a, b) => {
-    const x = value(a),
-      y = value(b);
+    const x = a.fields[key] || "",
+      y = b.fields[key] || "";
     if (x === "" || y === "") return Number(x === "") - Number(y === "");
-    const diff =
-      typeof x === "number" && typeof y === "number"
-        ? x - y
-        : collator.compare(String(x), String(y));
-    return (reverse ? -diff : diff) || collator.compare(title(a), title(b));
+    return direction * compare(x, y) || byTitle(a, b);
   });
 }

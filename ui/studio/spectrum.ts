@@ -16,9 +16,34 @@ const reversed = Uint8Array.from({ length: N }, (_, i) =>
   parseInt(i.toString(2).padStart(8, "0").split("").reverse().join(""), 2),
 );
 
-export function spectrum(data: Float32Array, offset: number) {
-  const real = new Float32Array(N),
-    imag = new Float32Array(N);
+export function waveformPeaks(data: Float32Array) {
+  const bins = new Float32Array(Math.ceil(data.length / 120));
+  for (let bin = 0; bin < bins.length; bin++) {
+    const end = Math.min(data.length, (bin + 1) * 120);
+    let peak = 0;
+    for (let i = bin * 120; i < end; i++)
+      peak = Math.max(peak, Math.abs(data[i]));
+    bins[bin] = peak;
+  }
+  return bins;
+}
+
+function workspace() {
+  return {
+    real: new Float32Array(N),
+    imag: new Float32Array(N),
+    bins: new Uint8ClampedArray(N / 2),
+  };
+}
+
+export function spectrum(
+  data: Float32Array,
+  offset: number,
+  scratch = workspace(),
+) {
+  const { real, imag, bins } = scratch;
+  // Bit reversal replaces every real sample, including zero padding at EOF.
+  imag.fill(0);
   for (let i = 0; i < N; i++)
     real[reversed[i]] = (data[offset + i] ?? 0) * windowFn[i];
   for (let n = 2; n <= N; n *= 2) {
@@ -36,15 +61,15 @@ export function spectrum(data: Float32Array, offset: number) {
       }
     }
   }
-  return Uint8ClampedArray.from(
-    real.subarray(0, N / 2),
-    (v, i) =>
-      255 + 70 * Math.log10(Math.max(1e-6, Math.hypot(v, imag[i]) / 64)),
-  );
+  for (let i = 0; i < bins.length; i++)
+    bins[i] =
+      255 + 70 * Math.log10(Math.max(1e-6, Math.hypot(real[i], imag[i]) / 64));
+  return bins;
 }
 
 export function spectrogram(data: Float32Array) {
   const tiles = new Map<number, HTMLCanvasElement>();
+  const scratch = workspace();
   function tile(second: number) {
     const previous = tiles.get(second);
     if (previous) return previous;
@@ -53,12 +78,16 @@ export function spectrogram(data: Float32Array) {
     el.height = N / 2;
     const ctx = el.getContext("2d")!;
     const image = ctx.createImageData(50, N / 2);
+    const pixels = image.data;
     for (let i = 0; i < 50; i++) {
-      const bins = spectrum(data, second * 12000 + i * 240);
+      const bins = spectrum(data, second * 12000 + i * 240, scratch);
       for (let j = 0; j < N / 2; j++) {
         const offset = ((N / 2 - 1 - j) * 50 + i) * 4;
         const v = bins[j];
-        image.data.set([36, 80 + v / 3, 246, v], offset);
+        pixels[offset] = 36;
+        pixels[offset + 1] = 80 + v / 3;
+        pixels[offset + 2] = 246;
+        pixels[offset + 3] = v;
       }
     }
     ctx.putImageData(image, 0, 0);

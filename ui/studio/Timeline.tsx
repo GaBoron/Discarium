@@ -3,7 +3,7 @@ import { text as tr } from "../shared/locale";
 import { clock } from "../lyrics/lrc";
 import type { Cue } from "../lyrics/lyrics";
 
-import { spectrogram } from "./spectrum";
+import { spectrogram, waveformPeaks } from "./spectrum";
 async function peaks(url: string, signal: AbortSignal) {
   const response = await fetch(url, { signal });
   if (!response.ok) throw Error(response.statusText);
@@ -11,12 +11,7 @@ async function peaks(url: string, signal: AbortSignal) {
   const audio = await context.decodeAudioData(await response.arrayBuffer());
   if (signal.aborted) return;
   const data = audio.getChannelData(0);
-  const bins = new Float32Array(Math.ceil(data.length / 120));
-  for (let i = 0; i < data.length; i++) {
-    const bin = Math.floor(i / 120);
-    bins[bin] = Math.max(bins[bin], Math.abs(data[i]));
-  }
-  return { bins, draw: spectrogram(data) };
+  return { bins: waveformPeaks(data), draw: spectrogram(data) };
 }
 
 export function Timeline({
@@ -105,13 +100,18 @@ export function Timeline({
     if (frequency) return samples.draw(ctx, left, span, width);
     const past = colors.getPropertyValue("--blue"),
       future = colors.getPropertyValue("--grey");
+    ctx.fillStyle = past;
+    let played = true;
     for (let x = 0; x < width; x += 3) {
       const ms = left + (span * x) / width;
       const h = Math.max(
         1,
         Math.sqrt(samples.bins[Math.floor(ms / 10)] || 0) * 34,
       );
-      ctx.fillStyle = ms <= time ? past : future;
+      if (played && ms > time) {
+        ctx.fillStyle = future;
+        played = false;
+      }
       ctx.fillRect(x, 57 - h, 2, h * 2);
     }
   }, [time, left, width, span, samples, bpm, origin, frequency]);

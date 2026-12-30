@@ -114,7 +114,19 @@ test("LRC cues round across minute boundaries and preserve metadata and repeated
   );
 });
 
-import { sortTracks } from "../ui/model.ts";
+import { file, sortTracks } from "../ui/model.ts";
+test("path sorting keeps stable title ties and ascending file tie breakers", () => {
+  const first = { path: "a/b\\2.flac", fields: { title: "B" } };
+  const second = { path: "b\\a/2.flac", fields: { title: "A" } };
+  const other = { path: "10.flac", fields: { title: "a" } };
+  const empty = { path: ".flac", fields: {} };
+  assert.equal(file(first.path), "2.flac");
+  assert.equal(file(second.path), "2.flac");
+  const rows = [first, second, other];
+  assert.deepEqual(sortTracks(rows, "file", true, "en"), [other, second, first]);
+  assert.deepEqual(sortTracks(rows, "title", false, "en"), [second, other, first]);
+  assert.deepEqual(sortTracks([empty, ...rows], "title", true, "en"), [...rows, empty]);
+});
 test("sort tracks numerically, keep missing tags last and preserve library order", () => {
   const tracks = [
     { ...a, path: "10.flac", seconds: 25 },
@@ -206,7 +218,15 @@ test("local splits, moves, line breaks and merges preserve timing slots and proj
   assert.equal(cue.words[0].text, "AB");
 });
 
-import { spectrum } from "../ui/studio/spectrum.ts";
+import { spectrum, waveformPeaks } from "../ui/studio/spectrum.ts";
+test("waveform preserves absolute peaks across full and partial 10 ms bins", () => {
+  const samples = new Float32Array(241);
+  samples[119] = -0.75;
+  samples[120] = 0.25;
+  samples[240] = -1;
+  assert.deepEqual([...waveformPeaks(samples)], [0.75, 0.25, 1]);
+  assert.equal(waveformPeaks(new Float32Array()).length, 0);
+});
 test("spectrum maps a 750 Hz test signal to bin 16 and silence to zero", () => {
   const signal = Float32Array.from({ length: 256 }, (_, i) =>
     Math.sin((2 * Math.PI * i * 750) / 12000),
