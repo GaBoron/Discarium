@@ -72,11 +72,28 @@ struct CachedEntry {
 }
 
 #[derive(Serialize, Deserialize)]
-struct IndexEnvelope {
+struct IndexEnvelope<T = Vec<CachedEntry>> {
     version: u32,
     #[serde(default)]
     min_evicted_thumb: u64,
-    entries: Vec<CachedEntry>,
+    entries: T,
+}
+
+fn encode_index(
+    bytes: &mut Vec<u8>,
+    entries: &[&CachedEntry],
+    min_evicted_thumb: u64,
+) -> Result<()> {
+    bytes.clear();
+    serde_json::to_writer(
+        bytes,
+        &IndexEnvelope {
+            version: INDEX_VERSION,
+            min_evicted_thumb,
+            entries,
+        },
+    )?;
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -466,7 +483,7 @@ impl Library {
         total
     }
 
-    fn persist_full(&mut self, entries: &[CachedEntry]) -> Result<()> {
+    fn persist_full(&mut self) -> Result<()> {
         self.verify_owned_cache_dir()?;
         fs::create_dir_all(&self.cache)?;
         let thumbs_dir = self.thumbs_dir();
@@ -476,12 +493,16 @@ impl Library {
         fs::create_dir_all(&thumbs_dir)?;
         let verified_thumbs = self.verified_thumbs_dir().context("缓存目录不可用")?;
 
-        let mut persisted: Vec<CachedEntry> = entries.to_vec();
+        let mut persisted: Vec<_> = self.entries.values().collect();
         let mut referenced: HashMap<String, (u64, u64)> = HashMap::new();
         for e in &persisted {
             if let Some(key) = e.thumb.as_deref()
                 && valid_thumb_key(key)
             {
+                if let Some((touched, _)) = referenced.get_mut(key) {
+                    *touched = (*touched).max(e.touched);
+                    continue;
+                }
                 let path = verified_thumbs.join(format!("{THUMB_PREFIX}{key}{THUMB_SUFFIX}"));
                 let size = if is_reparse_or_symlink(&path) {
                     0
@@ -489,10 +510,7 @@ impl Library {
                     fs::metadata(path).map(|m| m.len()).unwrap_or(0)
                 };
                 if size > 0 {
-                    referenced
-                        .entry(key.to_owned())
-                        .and_modify(|(touched, _)| *touched = (*touched).max(e.touched))
-                        .or_insert((e.touched, size));
+                    referenced.insert(key.to_owned(), (e.touched, size));
                 }
             }
         }
@@ -512,23 +530,16 @@ impl Library {
             }
         }
 
-        let serialize = |items: &[CachedEntry], min_evicted_thumb: u64| -> Result<Vec<u8>> {
-            Ok(serde_json::to_vec(&IndexEnvelope {
-                version: INDEX_VERSION,
-                min_evicted_thumb,
-                entries: items.to_vec(),
-            })?)
-        };
-
         let mut min_evicted_thumb = 0u64;
         let mut thumb_total: u64 = referenced.values().map(|(_, sz)| *sz).sum();
-        let mut index_bytes = serialize(&persisted, min_evicted_thumb)?;
+        let mut index_bytes = Vec::new();
+        encode_index(&mut index_bytes, &persisted, min_evicted_thumb)?;
 
         // Phase 1: Evict thumbnails granularly (oldest first) before touching metadata.
         if index_bytes.len() as u64 + thumb_total > self.max_bytes && !referenced.is_empty() {
             let mut order: Vec<(u64, String, u64)> = referenced
-                .iter()
-                .map(|(k, (touched, sz))| (*touched, k.clone(), *sz))
+                .into_iter()
+                .map(|(k, (touched, sz))| (touched, k, sz))
                 .collect();
             order.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
 
@@ -551,46 +562,41 @@ impl Library {
                 self.stats.thumbs_evicted += 1;
             }
             if !evicted_keys.is_empty() {
-                for entry in &mut persisted {
+                drop(persisted);
+                for entry in self.entries.values_mut() {
                     if entry
                         .thumb
                         .as_deref()
                         .is_some_and(|k| evicted_keys.contains(k))
                     {
-                        if let Some(live) = self.entries.get_mut(Path::new(&entry.path)) {
-                            live.thumb = None;
-                            live.cover_state = CoverState::Pending;
-                        }
                         entry.thumb = None;
                         if entry.cover_state == CoverState::Ready {
                             entry.cover_state = CoverState::Pending;
                         }
                     }
                 }
-                index_bytes = serialize(&persisted, min_evicted_thumb)?;
+                persisted = self.entries.values().collect();
+                encode_index(&mut index_bytes, &persisted, min_evicted_thumb)?;
             }
         }
 
-        // Phase 2: Only if metadata alone still exceeds max_bytes, evict the exact minimum
-        // number of least-recently-touched metadata entries via binary search.
+        // Sorting leaves the compact JSON length unchanged. Measure each removed
+        // row once, including its comma unless it was the only remaining row.
         if index_bytes.len() as u64 > self.max_bytes && !persisted.is_empty() {
             let total_entries = persisted.len();
             persisted.sort_by(|a, b| b.touched.cmp(&a.touched).then_with(|| a.path.cmp(&b.path)));
-            let mut lo = 0usize;
-            let mut hi = persisted.len();
-            while lo < hi {
-                let mid = (lo + hi).div_ceil(2);
-                let data = serialize(&persisted[..mid], min_evicted_thumb)?;
-                if data.len() as u64 <= self.max_bytes {
-                    lo = mid;
-                } else {
-                    hi = mid - 1;
-                }
+            let mut remaining = index_bytes.len() as u64;
+            let mut row = Vec::new();
+            while remaining > self.max_bytes
+                && let Some(entry) = persisted.pop()
+            {
+                row.clear();
+                serde_json::to_writer(&mut row, entry)?;
+                remaining -= row.len() as u64 + u64::from(!persisted.is_empty());
             }
-            let kept = lo;
-            self.stats.metadata_evicted += total_entries.saturating_sub(kept);
-            persisted.truncate(kept);
-            index_bytes = serialize(&persisted, min_evicted_thumb)?;
+            self.stats.metadata_evicted += total_entries - persisted.len();
+            encode_index(&mut index_bytes, &persisted, min_evicted_thumb)?;
+            debug_assert_eq!(remaining, index_bytes.len() as u64);
         }
 
         store_atomic(&self.index_path(), &index_bytes)?;
@@ -605,7 +611,7 @@ impl Library {
         Ok(())
     }
 
-    fn append_delta(&mut self, entry: &CachedEntry) -> Result<()> {
+    fn append_delta(&mut self, entry: &CachedEntry) -> Result<u64> {
         self.verify_owned_cache_dir()?;
         fs::create_dir_all(&self.cache)?;
         let delta_path = self.delta_path();
@@ -624,14 +630,14 @@ impl Library {
         self.stats.delta_appends += 1;
 
         let delta_size = fs::metadata(&delta_path).map(|m| m.len()).unwrap_or(0);
-        if self.delta_count >= DELTA_COMPACT_COUNT
-            || delta_size >= DELTA_COMPACT_BYTES
-            || self.cache_bytes() > self.max_bytes
-        {
-            let all: Vec<CachedEntry> = self.entries.values().cloned().collect();
-            self.persist_full(&all)?;
+        if self.delta_count < DELTA_COMPACT_COUNT && delta_size < DELTA_COMPACT_BYTES {
+            let bytes = self.cache_bytes();
+            if bytes <= self.max_bytes {
+                return Ok(bytes);
+            }
         }
-        Ok(())
+        self.persist_full()?;
+        Ok(self.cache_bytes())
     }
 
     pub fn roots(&self) -> Result<Vec<PathBuf>> {
@@ -951,8 +957,7 @@ impl Library {
             || !self.index_path().try_exists().unwrap_or(false)
             || cache_bytes > self.max_bytes;
         if needs_persist {
-            let all: Vec<CachedEntry> = self.entries.values().cloned().collect();
-            if let Err(e) = self.persist_full(&all) {
+            if let Err(e) = self.persist_full() {
                 warnings.push(format!("缓存无法保存 · {e}"));
             }
             cache_bytes = self.cache_bytes();
@@ -1056,17 +1061,16 @@ impl Library {
             touched,
         };
         self.entries.insert(path.to_path_buf(), entry.clone());
-        if let Err(e) = self.append_delta(&entry)
-            && warning.is_none()
-        {
-            warning = Some(format!("缓存无法保存 · {e}"));
-        }
+        let bytes = self.append_delta(&entry).unwrap_or_else(|e| {
+            warning.get_or_insert_with(|| format!("缓存无法保存 · {e}"));
+            self.cache_bytes()
+        });
 
         let summary = Self::summary(&self.entries[path]);
         SaveOutcome {
             track: saved,
             summary,
-            bytes: self.cache_bytes(),
+            bytes,
             warning,
         }
     }

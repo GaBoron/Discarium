@@ -707,6 +707,36 @@ fn library_cache_budget_and_eviction() -> anyhow::Result<()> {
 }
 
 #[test]
+fn library_metadata_budget_counts_escaped_bytes_and_the_last_row() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let songs = dir.path().join("songs");
+    fs::create_dir(&songs)?;
+    write_synthetic_wav(&songs.join("one.wav"), "曲名 \"A\" \\ B", "Artist", None)?;
+    let cache = dir.path().join("cache");
+    let mut lib = library::Library::with_paths(
+        dir.path().join("folders.json"),
+        cache.clone(),
+        library::DEFAULT_MAX_BYTES,
+    );
+    fs::write(&lib.config, serde_json::to_vec(&[songs])?)?;
+    let full = lib.scan(true, |_, _| {})?;
+    assert_eq!(full.tracks.len(), 1);
+    lib.max_bytes = full.bytes - 1;
+    lib.reset_stats();
+    let limited = lib.scan(false, |_, _| {})?;
+    assert_eq!(limited.tracks.len(), 1);
+    assert_eq!(lib.stats.metadata_evicted, 1);
+    let index: serde_json::Value =
+        serde_json::from_slice(&fs::read(cache.join("index-v2.json"))?)?;
+    assert_eq!(index["entries"], serde_json::json!([]));
+    lib.max_bytes = full.bytes;
+    lib.reset_stats();
+    assert_eq!(lib.scan(true, |_, _| {})?.bytes, full.bytes);
+    assert_eq!(lib.stats.metadata_evicted, 0);
+    Ok(())
+}
+
+#[test]
 fn library_incremental_writes_and_cover_states() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let songs = dir.path().join("songs");
@@ -787,6 +817,7 @@ fn library_incremental_writes_and_cover_states() -> anyhow::Result<()> {
     })?;
     let outcome = lib.record_save(&p_ok, &orig.stamp, saved, false);
     assert!(outcome.warning.is_none());
+    assert_eq!(outcome.bytes, lib.cache_bytes());
     assert_eq!(outcome.summary.fields["title"], "Valid Renamed");
     assert_eq!(outcome.summary.cover_state, tags::CoverState::Ready);
     assert!(outcome.summary.cover.is_empty());
