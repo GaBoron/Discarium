@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Download, ImagePlus, Search, Trash2, Undo2 } from "lucide-react";
 import { api } from "../api";
@@ -123,10 +123,12 @@ export function ArtistPictures({
   draft,
   update,
   report,
+  stale,
 }: {
   draft: Track;
   update: (track: Track) => void;
   report: (message: string) => void;
+  stale: () => void;
 }) {
   const photos = draft.artistPhotos ?? [];
   const edits = draft.photoEdits ?? [];
@@ -161,6 +163,10 @@ export function ArtistPictures({
   options.push(tr("添加图片"));
   const selected = portraitQuery(artists, entry?.description, artist);
   const src = edit?.data ?? (original?.index === index ? original.data : "");
+  const readFailed = useEffectEvent((error: unknown) => {
+    if (String(error) === "文件已变化") stale();
+    else report(message(error));
+  });
   useEffect(() => {
     if (index >= photos.length || edit) return;
     let active = true;
@@ -171,7 +177,7 @@ export function ArtistPictures({
           setOriginal({ index, data: new TextDecoder().decode(bytes) });
       })
       .catch((e) => {
-        if (active) report(message(e));
+        if (active) readFailed(e);
       });
     return () => {
       active = false;

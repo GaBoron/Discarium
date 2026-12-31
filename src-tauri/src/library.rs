@@ -984,6 +984,35 @@ impl Library {
         })
     }
 
+    pub fn validated_cover(&self, path: &Path) -> Option<String> {
+        self.entries
+            .get(path)
+            .filter(|entry| matches!(entry.cover_state, CoverState::Ready | CoverState::Pending))
+            .map(|entry| entry.stamp.clone())
+    }
+
+    pub fn finish_open(&mut self, path: &Path, opened: Track) -> Result<Track> {
+        self.check(path)?;
+        ensure!(tags::stamp(path)? == opened.stamp, "读取时文件已变化");
+        if self
+            .entries
+            .get(path)
+            .is_some_and(|e| e.stamp != opened.stamp)
+        {
+            // External edits invalidate both the sidebar metadata and its thumbnail.
+            let outcome = self.cache_track(path, None, opened);
+            return Ok(Track {
+                thumb_key: outcome.summary.thumb_key,
+                ..outcome.track
+            });
+        }
+        self.maybe_recover_pending(path, &opened);
+        Ok(Track {
+            thumb_key: self.entries.get(path).and_then(|e| e.thumb.clone()),
+            ..opened
+        })
+    }
+
     /// Opportunistically backfills a Pending thumbnail when a track is opened on demand and
     /// cache budget headroom permits. Never fails the open operation.
     pub fn maybe_recover_pending(&mut self, path: &Path, opened: &Track) {
@@ -1028,15 +1057,24 @@ impl Library {
         saved: Track,
         cover_changed: bool,
     ) -> SaveOutcome {
+        self.cache_track(path, (!cover_changed).then_some(expected_stamp), saved)
+    }
+
+    fn cache_track(
+        &mut self,
+        path: &Path,
+        reuse_cover_from: Option<&str>,
+        saved: Track,
+    ) -> SaveOutcome {
         let mut warning = None;
         let fields = summary_fields(&saved.fields);
 
         // Reuse existing cached thumbnail only when the cover wasn't edited AND the cached entry
         // matches the exact pre-save file version and cover presence state.
-        let can_reuse_existing = !cover_changed
-            && self.entries.get(path).is_some_and(|existing| {
-                existing.stamp == expected_stamp && existing.cover_state == saved.cover_state
-            });
+        let can_reuse_existing = self.entries.get(path).is_some_and(|existing| {
+            Some(existing.stamp.as_str()) == reuse_cover_from
+                && existing.cover_state == saved.cover_state
+        });
 
         let (cover_state, thumb) = if can_reuse_existing {
             let existing = &self.entries[path];

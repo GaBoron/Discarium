@@ -189,6 +189,7 @@ fn describe(
     version: String,
     file: &TaggedFile,
     summary: bool,
+    validated_cover: Option<&str>,
 ) -> Result<(Track, Option<Vec<u8>>)> {
     let tags = ordered(file);
     let p = file.properties();
@@ -196,6 +197,12 @@ fn describe(
     let picture = tags.iter().find_map(|tag| selected(tag));
     let (cover, cover_state, thumb) = match picture {
         None => (String::new(), CoverState::None, None),
+        // The scanner already decoded this exact file version. Opening the
+        // editor only needs the original image, not another resized JPEG.
+        Some(pic) if !summary && validated_cover == Some(version.as_str()) => match artwork(&pic) {
+            Ok(url) => (url, CoverState::Ready, None),
+            Err(_) => (String::new(), CoverState::Unreadable, None),
+        },
         Some(pic) => match thumbnail_bytes(&pic).and_then(|jpeg| {
             if summary {
                 Ok((String::new(), Some(jpeg)))
@@ -237,11 +244,39 @@ fn describe(
 }
 
 pub fn read_summary(path: &Path) -> Result<(Track, Option<Vec<u8>>)> {
-    describe(path, stamp(path)?, &lofty::read_from_path(path)?, true)
+    describe(
+        path,
+        stamp(path)?,
+        &lofty::read_from_path(path)?,
+        true,
+        None,
+    )
 }
 
 pub fn read(path: &Path, summary: bool) -> Result<Track> {
-    Ok(describe(path, stamp(path)?, &lofty::read_from_path(path)?, summary)?.0)
+    Ok(describe(
+        path,
+        stamp(path)?,
+        &lofty::read_from_path(path)?,
+        summary,
+        None,
+    )?
+    .0)
+}
+
+pub fn read_editor(path: &Path, validated_cover: Option<&str>) -> Result<Track> {
+    // A tagger can replace the file during parsing. Never pair old fields
+    // with the stamp of a newer file, even if parsing happened to succeed.
+    for _ in 0..2 {
+        let version = stamp(path)?;
+        let opened = lofty::read_from_path(path)
+            .map_err(anyhow::Error::from)
+            .and_then(|file| describe(path, version.clone(), &file, false, validated_cover));
+        if stamp(path)? == version {
+            return Ok(opened?.0);
+        }
+    }
+    anyhow::bail!("读取时文件已变化")
 }
 
 fn patch_fields(tag: &mut Tag, patch: &Fields) -> Result<()> {
@@ -457,7 +492,7 @@ pub fn edit_with_photos(
     for other in before.tags() {
         verify_tag(other, after.tag(other.tag_type()).context("次要标签丢失")?)?;
     }
-    let verified = describe(tmp, stamp(tmp)?, &after, false)?.0;
+    let verified = describe(tmp, stamp(tmp)?, &after, false, None)?.0;
     for (name, value) in patch {
         ensure!(
             verified

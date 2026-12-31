@@ -97,6 +97,50 @@ export function diff(t: Track, draft: Track) {
     Object.entries(draft.fields).filter(([k, v]) => (t.fields[k] || "") !== v),
   );
 }
+// Reapply only edits that are independent of the external changes. A picture
+// index is meaningful only for the original file version.
+export function refreshDraft(base: Track, draft: Track, fresh: Track) {
+  if (
+    base.path !== fresh.path ||
+    draft.path !== base.path ||
+    draft.stamp !== base.stamp
+  )
+    return;
+  if (draft.photoEdits?.some((edit) => edit.index !== null)) return;
+  const changes = diff(base, draft);
+  for (const [key, value] of Object.entries(changes)) {
+    const current = fresh.fields[key] ?? "";
+    if (current !== (base.fields[key] ?? "") && current !== value) return;
+  }
+  const coverEdited =
+    draft.cover !== base.cover || draft.coverState !== base.coverState;
+  if (
+    coverEdited &&
+    (base.cover !== fresh.cover || base.coverState !== fresh.coverState)
+  )
+    return;
+  return {
+    ...fresh,
+    fields: { ...fresh.fields, ...changes },
+    ...(coverEdited && { cover: draft.cover, coverState: draft.coverState }),
+    photoEdits: draft.photoEdits,
+  };
+}
+
+export function syncOpenedTrack(tracks: Track[], opened: Track) {
+  const index = tracks.findIndex((t) => t.path === opened.path);
+  if (index < 0) return tracks;
+  const old = tracks[index];
+  if (old.stamp === opened.stamp && old.thumbKey === opened.thumbKey)
+    return tracks;
+  const fields = { ...opened.fields };
+  delete fields.lyrics;
+  delete fields.comment;
+  const next = tracks.slice();
+  next[index] = { ...opened, fields, cover: "" };
+  return next;
+}
+
 export function hasCover(t: Pick<Track, "cover" | "coverState">) {
   return t.coverState ? t.coverState !== "none" : Boolean(t.cover);
 }

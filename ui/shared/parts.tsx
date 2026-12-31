@@ -269,15 +269,13 @@ export function FieldsForm({
       matchMedia("(prefers-reduced-motion: reduce)").matches
     )
       return;
-    running.current = fields.map((field, i) =>
-      field.animate(
-        [
-          { height: (from[i] || heights[i]) + "px", color: "transparent" },
-          { height: heights[i] + "px", color: getComputedStyle(field).color },
-        ],
+    running.current = fields.flatMap((field, i) => {
+      if (!from[i] || from[i] === heights[i]) return [];
+      return field.animate(
+        [{ height: from[i] + "px" }, { height: heights[i] + "px" }],
         { duration: 260, easing: "cubic-bezier(.2,.76,.24,1)" },
-      ),
-    );
+      );
+    });
   }, [trackPath, values]);
   return (
     <div ref={form} className="fields">

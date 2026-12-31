@@ -763,6 +763,45 @@ fn library_metadata_budget_counts_escaped_bytes_and_the_last_row() -> anyhow::Re
 }
 
 #[test]
+fn editor_open_reloads_external_changes_without_accepting_stale_writes() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let songs = dir.path().join("songs");
+    fs::create_dir(&songs)?;
+    let path = songs.join("track.wav");
+    let config = dir.path().join("folders.json");
+    fs::write(&config, "[]")?;
+    let mut lib = library::Library::with_paths(config, dir.path().join("cache"), library::DEFAULT_MAX_BYTES);
+    lib.change(Some(songs), None)?;
+    let cover = make_cover_png(5)?;
+    write_synthetic_wav(&path, "Old", "Artist", Some(&cover))?;
+    let old = lib.scan(false, |_, _| {})?.tracks.remove(0);
+    let validated = lib.validated_cover(&path);
+    assert_eq!(validated.as_ref(), Some(&old.stamp));
+    let opened = tags::read_editor(&path, validated.as_deref())?;
+    let opened = lib.finish_open(&path, opened)?;
+    assert_eq!(opened.cover, tags::artwork(&cover)?);
+    assert_eq!(opened.thumb_key, old.thumb_key);
+    assert_eq!(lib.stats.delta_appends, 0);
+
+    write_synthetic_wav(&path, "External version", "Guest", None)?;
+    assert!(lib.finish_open(&path, opened).is_err());
+    let current = tags::read_editor(&path, validated.as_deref())?;
+    let current = lib.finish_open(&path, current)?;
+    assert!(current.thumb_key.is_none());
+    assert_eq!(current.fields["title"], "External version");
+    assert!(lib.validated_cover(&path).is_none());
+    assert_eq!(lib.stats.delta_appends, 1);
+    let journal = lib.journal()?;
+    assert!(journal.save(&path, &old.stamp, |_| panic!("stale write")).is_err());
+    let saved = journal.save(&path, &current.stamp, |tmp| {
+        tags::edit(tmp, &tags::Fields::from([("title".into(), "Edited".into())]), None)
+    })?;
+    assert_eq!(saved.fields["title"], "Edited");
+    assert_eq!(saved.fields["artist"], "Guest");
+    Ok(())
+}
+
+#[test]
 fn library_incremental_writes_and_cover_states() -> anyhow::Result<()> {
     let dir = tempfile::tempdir()?;
     let songs = dir.path().join("songs");

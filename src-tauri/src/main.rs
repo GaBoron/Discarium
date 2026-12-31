@@ -77,17 +77,14 @@ async fn thumbnail(
 async fn open_track(state: tauri::State<'_, Shared>, path: PathBuf) -> Result<Track, String> {
     let shared = state.inner().clone();
     work(move || {
-        {
-            shared
-                .lock()
-                .map_err(|_| anyhow::anyhow!("曲库忙"))?
-                .check(&path)?;
-        }
-        let opened = tags::read(&path, false)?;
-        if let Ok(mut library) = shared.lock() {
-            library.maybe_recover_pending(&path, &opened);
-        }
-        Ok(opened)
+        let validated = {
+            let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+            library.check(&path)?;
+            library.validated_cover(&path)
+        };
+        let opened = tags::read_editor(&path, validated.as_deref())?;
+        let mut library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+        library.finish_open(&path, opened)
     })
     .await
 }

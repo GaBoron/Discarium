@@ -23,6 +23,8 @@ import {
   diff,
   file,
   mergeTracks,
+  syncOpenedTrack,
+  refreshDraft,
   names,
   type Library,
   type Track,
@@ -66,6 +68,8 @@ function App() {
   const [notice, report] = useState("");
   const [progress, setProgress] = useState<[number, number]>([0, 0]);
   const serial = useRef(0);
+  const [opening, setOpening] = useState<{ id: number; track: Track }>();
+  const refreshed = useRef<string | undefined>(undefined);
   const patch = track && draft ? diff(track, draft) : {};
   const artChanged =
     track?.cover !== draft?.cover ||
@@ -104,8 +108,16 @@ function App() {
     ask(undefined);
   }
   const quitting = useRef(false);
-  const active = useRef({ dirty, writing, panel, discard });
-  active.current = { dirty, writing, panel, discard };
+  const active = useRef({
+    dirty,
+    writing,
+    panel,
+    discard,
+    draft,
+    opening,
+    busy,
+  });
+  active.current = { dirty, writing, panel, discard, draft, opening, busy };
   useEffect(() => {
     const listen = win.listen<[number, number]>("scan-progress", (e) =>
       setProgress(e.payload),
@@ -144,21 +156,50 @@ function App() {
   async function navigate(destination: string) {
     if (panel !== "studio" || (await discard())) show(destination);
   }
+  function installOpenedTrack(next: Track, edited = next) {
+    setTrack(next);
+    update(edited);
+    setLib((prev) => {
+      const tracks = syncOpenedTrack(prev.tracks, next);
+      return tracks === prev.tracks ? prev : { ...prev, tracks };
+    });
+  }
+  async function refreshChanged() {
+    if (!track || !draft || opening) return;
+    const id = ++serial.current;
+    try {
+      const next = await api.read(track.path);
+      if (serial.current !== id) return;
+      const edited = dirty ? refreshDraft(track, draft, next) : next;
+      if (!edited) {
+        report(tr("文件已变化，草稿已保留。重新选择歌曲可载入最新版本。"));
+        return;
+      }
+      refreshed.current = next.path + next.stamp;
+      installOpenedTrack(next, edited);
+      if (dirty) report(tr("已重新载入，草稿已保留，请核对后保存。"));
+    } catch (e) {
+      if (serial.current === id) report(message(e));
+    }
+  }
   async function open(t: Track, force = false, row?: HTMLElement) {
     if (
       !force &&
-      (busy || writing || t.path === track?.path || !(await discard()))
+      (busy || writing || opening?.track.path === t.path || !(await discard()))
     )
       return;
     const id = ++serial.current;
+    setOpening({ id, track: t });
     try {
       const next = await api.read(t.path);
       if (id !== serial.current) return;
-      focusCover(row);
-      setTrack(next);
-      update(next);
+      if (track?.path !== next.path) focusCover(row);
+      refreshed.current = undefined;
+      installOpenedTrack(next);
     } catch (e) {
       if (id === serial.current) report(message(e));
+    } finally {
+      setOpening((current) => (current?.id === id ? undefined : current));
     }
   }
   async function scan(
@@ -208,8 +249,10 @@ function App() {
       const base = tr("标签已保存");
       report(result.warning ? `${base} · ${message(result.warning)}` : base);
     } catch (e) {
+      if (String(e) === "文件已在其他地方修改，请重新扫描") {
+        await refreshChanged();
+      } else report(message(e));
       show("");
-      report(message(e));
     } finally {
       write(false);
     }
@@ -264,7 +307,7 @@ function App() {
         <Sidebar
           hidden={panel === "studio"}
           tracks={lib.tracks}
-          current={track}
+          current={opening?.track ?? track}
           busy={busy}
           open={(t, row) => open(t, false, row)}
           scan={() => scan()}
@@ -314,18 +357,32 @@ function App() {
               <motion.div
                 key="editor"
                 className="column"
-                inert={busy || writing}
+                inert={busy || writing || !!opening}
                 initial={{ x: "-100%" }}
                 animate={{ x: "0%" }}
                 exit={{ x: "-100%" }}
               >
                 <Editor
                   draft={draft}
+                  stale={() => {
+                    if (busy || writing || panel || opening) return;
+                    if (refreshed.current === draft.path + draft.stamp) {
+                      report(tr("读取时文件已变化"));
+                      return;
+                    }
+                    void refreshChanged();
+                  }}
                   update={(t) => {
+                    const latest = active.current;
+                    if (
+                      latest.opening ||
+                      latest.writing ||
+                      latest.busy ||
+                      latest.draft !== draft
+                    )
+                      return;
                     ++serial.current;
-                    update((current) =>
-                      current?.path === t.path ? t : current,
-                    );
+                    update((current) => (current === draft ? t : current));
                   }}
                   report={report}
                   dirty={dirty}

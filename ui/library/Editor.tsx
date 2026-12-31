@@ -41,6 +41,7 @@ export function Editor({
   convert,
   studio,
   report,
+  stale,
 }: {
   draft: Track;
   update: (t: Track) => void;
@@ -51,6 +52,7 @@ export function Editor({
   studio: () => void;
   lookup: (target: "lyrics" | "lookup" | "cover") => void;
   report: (s: string) => void;
+  stale: () => void;
 }) {
   const [tab, setTab] = useState(0);
   const [direction, setDirection] = useState(1);
@@ -164,7 +166,8 @@ export function Editor({
                 </div>
               ) : tab === 3 ? (
                 <ArtistPictures
-                  key={draft.stamp}
+                  key={draft.path + draft.stamp}
+                  stale={stale}
                   draft={draft}
                   update={update}
                   report={report}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { filter, diff, title, groupTracks } from "../ui/model.ts";
+import { filter, diff, title, groupTracks, refreshDraft, syncOpenedTrack } from "../ui/model.ts";
 
 const a = {
   path: "D:\\音乐\\Ocean.flac",
@@ -14,6 +14,33 @@ const b = {
   cover: "",
   embedded: true,
 };
+
+test("a new file version retains independent edits and rejects conflicting changes", () => {
+  const base = { ...a, stamp: "old" };
+  const draft = { ...base, fields: { ...base.fields, title: "Mine", genre: "" } };
+  const latest = { ...base, stamp: "new", fields: { ...base.fields, album: "Updated" } };
+  const kept = refreshDraft(base, draft, latest);
+  assert.equal(kept.stamp, "new");
+  assert.equal(kept.fields.album, "Updated");
+  assert.deepEqual(diff(latest, kept), { title: "Mine", genre: "" });
+  assert.equal(refreshDraft(base, draft, { ...latest, fields: { ...latest.fields, title: "Other" } }), undefined);
+  assert.equal(refreshDraft(base, { ...draft, photoEdits: [{ index: 0 }] }, latest), undefined);
+  assert.equal(refreshDraft(base, { ...draft, cover: "mine" }, { ...latest, cover: "theirs" }), undefined);
+  assert.equal(refreshDraft(base, draft, b), undefined);
+});
+
+test("open updates stale sidebar entries without caching full artwork or lyrics", () => {
+  const tracks = [{ ...a, stamp: "old", thumbKey: "old-art" }, b];
+  assert.equal(syncOpenedTrack(tracks, tracks[0]), tracks);
+  const next = syncOpenedTrack(tracks, {
+    ...a, stamp: "new", fields: { title: "Fresh", comment: "note", lyrics: "sample" },
+  });
+  assert.equal(next[1], b);
+  assert.equal(next[0].stamp, "new");
+  assert.equal(next[0].thumbKey, undefined);
+  assert.equal(next[0].cover, "");
+  assert.deepEqual(next[0].fields, { title: "Fresh" });
+});
 
 test("local search intersects terms across tags and filenames", () => {
   assert.deepEqual(filter([a, b], "  甲 AMBIENT ocean  ", 0), [a]);

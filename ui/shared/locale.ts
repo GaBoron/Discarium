@@ -133,6 +133,11 @@ const english: Record<string, string> = {
   缺少歌词: "No lyrics",
   我的音乐: "My music",
   重新扫描: "Rescan",
+  读取时文件已变化: "File changed during loading. Select the track again.",
+  "文件已变化，草稿已保留。重新选择歌曲可载入最新版本。":
+    "File changed. Your draft is intact. Select the track again to reload.",
+  "已重新载入，草稿已保留，请核对后保存。":
+    "File reloaded. Review your retained edits before saving.",
   "已停止搜索，保留已完成的结果。":
     "Search stopped. Completed results are available below.",
   搜索封面: "Search artwork",

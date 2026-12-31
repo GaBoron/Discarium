@@ -60,6 +60,7 @@ pub(super) fn descriptions(tags: &[&Tag]) -> Vec<Portrait> {
 pub fn read(path: &Path, expected: &str, index: usize, small: bool) -> Result<Vec<u8>> {
     ensure!(stamp(path)? == expected, "文件已变化");
     let file = lofty::read_from_path(path)?;
+    ensure!(stamp(path)? == expected, "文件已变化");
     let pics = source(&ordered(&file));
     let bytes = pics.get(index).context("没有艺术家图片")?.data();
     if small {
