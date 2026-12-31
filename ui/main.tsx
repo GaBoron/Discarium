@@ -339,9 +339,9 @@ function App() {
                     ++serial.current;
                     show("convert");
                   }}
-                  lookup={(lyrics) => {
+                  lookup={(target) => {
                     ++serial.current;
-                    show(lyrics ? "lyrics" : "lookup");
+                    show(target);
                   }}
                 />
               </motion.div>
@@ -477,15 +477,17 @@ function App() {
               </div>
             </Sheet>
           )}
-          {(panel === "lookup" || panel === "lyrics") && draft && (
-            <Lookup
-              lyrics={panel === "lyrics"}
-              key={panel}
-              draft={draft}
-              apply={update}
-              close={() => show("")}
-            />
-          )}
+          {(panel === "lookup" || panel === "lyrics" || panel === "cover") &&
+            draft && (
+              <Lookup
+                lyrics={panel === "lyrics"}
+                coverOnly={panel === "cover"}
+                key={panel}
+                draft={draft}
+                apply={update}
+                close={() => show("")}
+              />
+            )}
           {panel === "convert" && draft && (
             <ConvertLyrics
               key="convert"

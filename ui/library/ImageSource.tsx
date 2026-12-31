@@ -1,7 +1,7 @@
 import { Picker } from "../shared/Picker";
 import { text as tr } from "../shared/locale";
 
-const sources = ["网易云音乐", "QQ音乐"];
+import { portraitSources as sources } from "../lookup/sources";
 export function ImageSource({
   source,
   disabled,

@@ -32,26 +32,8 @@ import {
 } from "./matching";
 import { Cover, Sheet } from "../shared/parts";
 
-const lyricSources = [
-  "AMLL",
-  "QQ音乐",
-  "酷狗音乐",
-  "网易云音乐",
-  "LRCLIB",
-  "LunaBeat",
-  "Unison",
-  "汽水音乐",
-  "酷我音乐",
-  "Apple Music / lrc.red",
-  "PetitLyrics",
-];
-const metadataSources = [
-  ...lyricSources,
-  "MusicBrainz",
-  "Apple Music · 香港",
-  "Apple Music · 美国",
-  "Apple Music · 日本",
-];
+import { lyricSources, metadataSources, coverSources } from "./sources";
+
 const SEARCH_CONCURRENCY = 6;
 const PROVIDER_TIMEOUT_MS = 8_000;
 
@@ -102,11 +84,13 @@ function confidenceLabel(match: CandidateScore): string {
 
 export function Lookup({
   lyrics,
+  coverOnly,
   draft,
   apply,
   close,
 }: {
   lyrics: boolean;
+  coverOnly?: boolean;
   draft: Track;
   apply: (t: Track) => void;
   close: () => void;
@@ -139,7 +123,11 @@ export function Lookup({
     ],
   );
   const [query, setQuery] = useState(initialQuery);
-  const sources = lyrics ? lyricSources : metadataSources;
+  const sources = lyrics
+    ? lyricSources
+    : coverOnly
+      ? coverSources
+      : metadataSources;
   const [source, setSource] = useState("全部来源");
   const [results, setResults] = useState<Match[]>();
   const previews = useMemo(() => previewCovers(results ?? []), [results]);
@@ -212,17 +200,19 @@ export function Lookup({
         try {
           const rows = await api.search(words, provider);
           if (request !== generation.current || settled.has(provider)) return;
-          const incoming: Match[] = rows.map((c) => {
-            const key = candidateKey(provider, c.id);
-            const verifiedQuality =
-              lyrics && key ? profileCache.get(key) : undefined;
-            return {
-              ...c,
-              source: provider,
-              match: scoreCandidate(trackQuery, { ...c, source: provider }),
-              verifiedQuality,
-            };
-          });
+          const incoming: Match[] = rows
+            .filter((c) => !coverOnly || c.image || provider === "网易云音乐")
+            .map((c) => {
+              const key = candidateKey(provider, c.id);
+              const verifiedQuality =
+                lyrics && key ? profileCache.get(key) : undefined;
+              return {
+                ...c,
+                source: provider,
+                match: scoreCandidate(trackQuery, { ...c, source: provider }),
+                verifiedQuality,
+              };
+            });
           if (incoming.length) {
             setResults((previous) => {
               const all = [...(previous ?? []), ...incoming];
@@ -310,7 +300,10 @@ export function Lookup({
     manuallyToggled.current = new Set();
     setCandidate(c);
     setError("");
-    setSelected(pickCandidateFields(draft, c, missing));
+    if (coverOnly) {
+      setSelected(c.image ? ["cover"] : []);
+      if (c.image) return;
+    } else setSelected(pickCandidateFields(draft, c, missing));
     if (!triggerEnrich) return;
 
     setDetailNotice("");
@@ -331,14 +324,18 @@ export function Lookup({
         };
         setCandidate(merged);
         setSelected((prev) =>
-          mergeEnrichedSelection(
-            draft,
-            c,
-            merged,
-            prev,
-            selectionMode.current === "missing",
-            manuallyToggled.current,
-          ),
+          coverOnly
+            ? merged.image
+              ? ["cover"]
+              : []
+            : mergeEnrichedSelection(
+                draft,
+                c,
+                merged,
+                prev,
+                selectionMode.current === "missing",
+                manuallyToggled.current,
+              ),
         );
         setDetailNotice(res.notice ? tr(res.notice) : "");
       })
@@ -382,7 +379,9 @@ export function Lookup({
 
   return (
     <Sheet
-      title={lyrics ? tr("搜索歌词") : tr("在线匹配")}
+      title={
+        coverOnly ? tr("搜索封面") : lyrics ? tr("搜索歌词") : tr("在线匹配")
+      }
       close={() => {
         if (!busy) close();
       }}
@@ -474,7 +473,7 @@ export function Lookup({
                         <Cover
                           path={c.fields.title}
                           src={c.image}
-                          fallback={previews[i]}
+                          fallback={coverOnly ? undefined : previews[i]}
                         />
                         <span className="grow">
                           <b>{c.fields.title}</b>
@@ -590,25 +589,34 @@ export function Lookup({
                 {tr("返回")}
               </button>
               <div className="grow" />
-              <button onClick={() => choose(candidate, true)}>
-                {tr("只补缺失")}
-              </button>
-              <button onClick={() => choose(candidate, false)}>
-                {tr("全选")}
-              </button>
+              {!coverOnly && (
+                <>
+                  <button onClick={() => choose(candidate, true)}>
+                    {tr("只补缺失")}
+                  </button>
+                  <button onClick={() => choose(candidate, false)}>
+                    {tr("全选")}
+                  </button>
+                </>
+              )}
             </div>
             {enriching && <small>{tr("正在补充详情…")}</small>}
             {detailNotice && <small>{detailNotice}</small>}
-            {!candidate.image && <small>{tr("此来源未提供封面")}</small>}
+            {!enriching && !candidate.image && (
+              <small>{tr("此来源未提供封面")}</small>
+            )}
             <div className="scroll">
-              {[...Object.keys(candidate.fields), "cover"].map((k) => {
+              {(coverOnly
+                ? ["cover"]
+                : [...Object.keys(candidate.fields), "cover"]
+              ).map((k) => {
                 const image = k === "cover",
                   v = image ? candidate.image : candidate.fields[k];
                 if (!v) return null;
                 return (
                   <button
                     key={k}
-                    className="compare"
+                    className={coverOnly ? "compare cover-pair" : "compare"}
                     disabled={busy}
                     onClick={() => {
                       manuallyToggled.current.add(k);

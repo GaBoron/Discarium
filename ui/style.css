@@ -816,6 +816,10 @@ dialog:has(.settings-scroll) * {
   overflow-wrap: anywhere;
   margin-top: 5px;
 }
+.compare.cover-pair .art {
+  width: min(100%, 25vh);
+  object-fit: contain;
+}
 .compare {
   width: 100%;
   display: grid;

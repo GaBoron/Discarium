@@ -49,7 +49,7 @@ export function Editor({
   undo: () => void;
   convert: () => void;
   studio: () => void;
-  lookup: (lyrics?: boolean) => void;
+  lookup: (target: "lyrics" | "lookup" | "cover") => void;
   report: (s: string) => void;
 }) {
   const [tab, setTab] = useState(0);
@@ -213,7 +213,7 @@ export function Editor({
         tools={
           tab === 1 ? (
             <>
-              <button className="pale" onClick={() => lookup(true)}>
+              <button className="pale" onClick={() => lookup("lyrics")}>
                 <Search />
                 {tr("搜索歌词")}
               </button>
@@ -237,10 +237,13 @@ export function Editor({
               </button>
             </>
           ) : (
-            tab === 0 && (
-              <button className="pale" onClick={() => lookup()}>
+            (tab === 0 || tab === 2) && (
+              <button
+                className="pale"
+                onClick={() => lookup(tab === 2 ? "cover" : "lookup")}
+              >
                 <Search />
-                {tr("在线匹配")}
+                {tr(tab === 2 ? "搜索封面" : "在线匹配")}
               </button>
             )
           )

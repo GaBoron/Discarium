@@ -137,6 +137,7 @@ const english: Record<string, string> = {
   重新扫描: "Rescan",
   "已停止搜索，保留已完成的结果。":
     "Search stopped. Completed results are available below.",
+  搜索封面: "Search artwork",
   批量搜索: "Batch search",
   仅补全缺失: "Fill missing only",
   覆盖已有: "Replace existing",
