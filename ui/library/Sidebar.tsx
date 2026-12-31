@@ -19,6 +19,7 @@ import {
   duration,
   filter,
   groupTracks,
+  artistPortraits,
   type LibraryGroup,
   orderKeys,
   sortTracks,
@@ -42,7 +43,7 @@ export function Sidebar({
   open: (t: Track, row: HTMLElement) => void;
   scan: () => void;
   busy: boolean;
-  batch: (tracks: Track[]) => void;
+  batch: (tracks: Track[], search?: boolean) => void;
 }) {
   const [q, query] = useState("");
   const [tab, setTab] = useState(0);
@@ -74,9 +75,18 @@ export function Sidebar({
   const by = tab === 1 ? "artist" : "album";
   const groupLabel = (group: LibraryGroup) =>
     group.name || tr(by === "artist" ? "未知歌手" : "未知专辑");
+  const portraits = useMemo(
+    () => (tab === 1 ? artistPortraits(tracks) : undefined),
+    [tracks, tab],
+  );
   const groups = useMemo(
-    () => (tab ? groupTracks(filter(tracks, q, kind), by, locale) : []),
-    [tracks, q, kind, tab, by, locale],
+    () =>
+      tab ? groupTracks(filter(tracks, q, kind), by, locale, portraits) : [],
+    [tracks, q, kind, tab, by, locale, portraits],
+  );
+  const currentGroup = useMemo(
+    () => detail && groups.find((g) => g.id === detail.id),
+    [detail, groups],
   );
   const sorted = useMemo(() => {
     if (tab) return [];
@@ -85,9 +95,10 @@ export function Sidebar({
   const results = useMemo(() => {
     if (!tab) return filter(sorted, q, kind);
     if (!detail) return [];
-    const group = groups.find((g) => g.id === detail.id);
-    return group ? sortTracks(group.tracks, order, reverse, locale) : [];
-  }, [sorted, tab, groups, detail, q, kind, order, reverse, locale]);
+    return currentGroup
+      ? sortTracks(currentGroup.tracks, order, reverse, locale)
+      : [];
+  }, [sorted, tab, currentGroup, detail, q, kind, order, reverse, locale]);
   const rows = overview ? groups : results;
   // Render the first window immediately when the controls reset scroll position.
   const controlsKey = JSON.stringify([
@@ -272,6 +283,12 @@ export function Sidebar({
             }}
           >
             <ChevronLeft />
+            {currentGroup?.portrait && (
+              <LibraryCover
+                track={currentGroup.portrait.track}
+                portrait={currentGroup.portrait.index}
+              />
+            )}
             <b>{detail.label}</b>
           </button>
         ) : overview && !kind ? (
@@ -456,7 +473,7 @@ export function Sidebar({
             animate={{ height: "auto" }}
             exit={{ height: 0 }}
           >
-            <footer>
+            <footer className="batch-actions">
               <button
                 onClick={() => {
                   select(false);
@@ -464,6 +481,13 @@ export function Sidebar({
                 }}
               >
                 {tr("取消")}
+              </button>
+              <button
+                className="pale"
+                disabled={!selected.length}
+                onClick={() => batch(selected, true)}
+              >
+                {tr("批量搜索")}
               </button>
               <button
                 className="primary"

@@ -649,11 +649,36 @@ form input:focus {
   align-content: start;
   gap: 10px;
 }
+.image-source .picker > button {
+  min-width: 144px;
+  height: 36px;
+}
+.image-source .menu button {
+  min-height: 30px;
+  padding-block: 5px;
+}
+.counter .group-back .art {
+  width: 26px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
 .artist-grid button {
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: max-content;
   padding: 6px;
 }
-.artist-grid .art,
+.artist-tile {
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+}
+.artist-tile .art {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+}
 .artist-grid b {
   width: 100%;
 }
@@ -1128,7 +1153,6 @@ body {
 }
 .picker .menu {
   scrollbar-color: auto;
-  scrollbar-gutter: stable;
 }
 .picker .menu::-webkit-scrollbar {
   width: 10px;

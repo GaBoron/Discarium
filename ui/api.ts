@@ -20,7 +20,7 @@ export const api = {
   artistImages: (query: string, source: string) =>
     invoke<{ name: string; image: string }[]>("artist_images", {
       query,
-      source,
+      source: source === "QQ音乐" ? "QQ 音乐" : source,
     }),
   artistPhoto: (path: string, stamp: string, index: number, small = false) =>
     invoke<ArrayBuffer>("artist_photo", { path, stamp, index, small }),

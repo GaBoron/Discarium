@@ -141,7 +141,7 @@ export function mergeTracks(tracks: Track[], updated: Track[]) {
 const searchable = new WeakMap<Track, string>();
 
 export function filter(tracks: Track[], query: string, kind: number) {
-  const normalized = query.toLowerCase().trim();
+  const normalized = artistKey(query);
   if (!normalized && !kind) return tracks;
   const words = normalized.split(/\s+/);
   return tracks.filter((t) => {
@@ -152,7 +152,7 @@ export function filter(tracks: Track[], query: string, kind: number) {
     if (!normalized) return true;
     let text = searchable.get(t);
     if (text === undefined) {
-      text = [file(t.path), ...Object.values(t.fields)].join(" ").toLowerCase();
+      text = artistKey([file(t.path), ...Object.values(t.fields)].join(" "));
       searchable.set(t, text);
     }
     return words.every((w) => text.includes(w));
@@ -168,15 +168,76 @@ export type LibraryGroup = {
   tracks: Track[];
 };
 
+// Ignore width variants, invisible tag separators and repeated spaces without
+// erasing meaningful punctuation or accents in stage names.
+export function artistKey(value = "") {
+  return value
+    .normalize("NFKC")
+    .replace(/[\u0000\u200b\u2060\ufeff]/g, "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+type ArtistImage = { name: string; image: string };
+export function matchingPortraits(
+  query: string,
+  rows: ArtistImage[],
+  strict = false,
+) {
+  const key = artistKey(query);
+  if (!key) return [];
+  const exact = rows.filter((row) => artistKey(row.name) === key);
+  if (strict || exact.length) return exact;
+  return rows.filter((row) => artistKey(row.name).startsWith(key)).slice(0, 6);
+}
+
+export function portraitIndex(
+  track: Track,
+  name: string,
+  count = artistNames(track.fields.artist).length,
+) {
+  const photos = track.artistPhotos ?? [];
+  const key = artistKey(name);
+  const exact = photos.findIndex(
+    (p) => key && artistKey(p.description) === key,
+  );
+  if (exact >= 0) return exact;
+  if (count === 1) return photos.findIndex((p) => !artistKey(p.description));
+  return -1;
+}
+
+export function artistPortraits(tracks: Track[]) {
+  const portraits = new Map<string, NonNullable<LibraryGroup["portrait"]>>();
+  for (const track of tracks) {
+    if (!track.artistPhotos?.length) continue;
+    const artists = artistNames(track.fields.artist);
+    for (const name of artists) {
+      const key = artistKey(name);
+      const index = portraitIndex(track, name, artists.length);
+      if (
+        index >= 0 &&
+        (!portraits.has(key) ||
+          artistKey(track.artistPhotos[index].description))
+      )
+        portraits.set(key, { track, index });
+    }
+  }
+  return portraits;
+}
+
 // Split display credits without changing the original tag or writing inferred separators.
 export function artistNames(value = "") {
   const names = new Map<string, string>();
   for (const part of value.split(
-    /(?:[\r\n、,，;；&＆|×／]|\s*\/\s*|\s+\+\s+|\b(?:feat|ft)\.?\s+|\s+with\s+)/i,
+    /(?:[\r\n\u0000、,，;；&＆|×／]|\s*\/\s*|\s+\+\s+|\b(?:feat|ft)\.?\s+|\s+with\s+)/i,
   )) {
-    const name = part.trim();
-    if (name && !names.has(name.toLowerCase()))
-      names.set(name.toLowerCase(), name);
+    const name = part
+      .replace(/[\u0000\u200b\u2060\ufeff]/g, "")
+      .trim()
+      .replace(/\s+/g, " ");
+    const key = artistKey(name);
+    if (key && !names.has(key)) names.set(key, name);
   }
   return [...names.values()];
 }
@@ -185,6 +246,7 @@ export function groupTracks(
   tracks: Track[],
   by: "artist" | "album",
   locale: string,
+  portraits = by === "artist" ? artistPortraits(tracks) : undefined,
 ) {
   const groups = new Map<string, LibraryGroup>();
   for (const track of tracks) {
@@ -199,23 +261,16 @@ export function groupTracks(
         by === "album" && name
           ? fields.albumArtist?.trim() || fields.artist?.trim() || ""
           : "";
-      const id = JSON.stringify([by, name.toLowerCase(), artist.toLowerCase()]);
+      const key = by === "artist" ? artistKey(name) : name.toLowerCase();
+      const id = JSON.stringify([by, key, artist.toLowerCase()]);
       let group = groups.get(id);
       if (!group) {
         group = { id, name, artist, cover: track, tracks: [track] };
+        if (by === "artist") group.portrait = portraits?.get(key);
         groups.set(id, group);
       } else {
         group.tracks.push(track);
         if (!group.cover.thumbKey && track.thumbKey) group.cover = track;
-      }
-      if (by === "artist" && track.artistPhotos?.length) {
-        const index = track.artistPhotos.findIndex(
-          (p) =>
-            name && p.description.trim().toLowerCase() === name.toLowerCase(),
-        );
-        if (index >= 0 || (!group.portrait && names.length === 1)) {
-          group.portrait = { track, index: Math.max(0, index) };
-        }
       }
     }
   }

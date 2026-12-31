@@ -35,6 +35,7 @@ import { ConvertLyrics } from "./lyrics/ConvertLyrics";
 import { Editor } from "./library/Editor";
 import { Lookup } from "./lookup/Lookup";
 import { Studio } from "./studio/Studio";
+import { BatchSearch } from "./library/BatchSearch";
 import { Batch } from "./library/Batch";
 import "./style.css";
 import "./shared/tips";
@@ -115,7 +116,8 @@ function App() {
     );
     const unlisten = win.onCloseRequested((e) => {
       const v = active.current;
-      if (v.writing || v.panel === "batch") return e.preventDefault();
+      if (v.writing || v.panel === "batch" || v.panel === "batch-search")
+        return e.preventDefault();
       if (v.panel === "studio" || v.dirty) {
         e.preventDefault();
         Promise.resolve(v.discard(true)).then((ok) => {
@@ -266,12 +268,12 @@ function App() {
           busy={busy}
           open={(t, row) => open(t, false, row)}
           scan={() => scan()}
-          batch={async (items) => {
+          batch={async (items, search) => {
             if (!busy && !writing && (await discard())) {
               update(track);
               ++serial.current;
               select(items);
-              show("batch");
+              show(search ? "batch-search" : "batch");
             }
           }}
         />
@@ -504,6 +506,14 @@ function App() {
                 update({ ...draft, fields: { ...draft.fields, lyrics } });
                 show("");
               }}
+            />
+          )}
+          {panel === "batch-search" && (
+            <BatchSearch
+              key={panel}
+              items={batch}
+              close={() => show("")}
+              apply={applyBatch}
             />
           )}
           {panel === "batch" && (

@@ -2,12 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { Download, ImagePlus, Search, Trash2, Undo2 } from "lucide-react";
 import { api } from "../api";
-import { artistNames, type Track, type PhotoEdit } from "../model";
+import {
+  artistNames,
+  matchingPortraits,
+  type Track,
+  type PhotoEdit,
+} from "../model";
 import { message, text as tr } from "../shared/locale";
 import { Cover, Sheet } from "../shared/parts";
 import { Picker } from "../shared/Picker";
+import { ImageSource } from "./ImageSource";
 
-const sources = ["网易云音乐", "QQ 音乐"];
 const kinds = [7, 8, 10];
 
 function ArtistSearch({
@@ -20,7 +25,7 @@ function ArtistSearch({
   close: () => void;
 }) {
   const [query, setQuery] = useState(name);
-  const [source, setSource] = useState(sources[0]);
+  const [source, setSource] = useState("网易云音乐");
   const [rows, setRows] = useState<{ name: string; image: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -34,7 +39,10 @@ function ArtistSearch({
     setNotice("");
     setRows([]);
     try {
-      const results = await api.artistImages(query, source);
+      const results = matchingPortraits(
+        query,
+        await api.artistImages(query, source),
+      );
       setRows(results);
       if (!results.length) setNotice(tr("未找到艺术家图片"));
     } catch (e) {
@@ -78,13 +86,11 @@ function ArtistSearch({
           {tr("搜索")}
         </button>
       </form>
-      <Picker
-        label={tr("来源")}
+      <ImageSource
         disabled={busy}
-        options={sources.map(tr)}
-        value={tr(source)}
-        onChange={(s) => {
-          setSource(sources[sources.map(tr).indexOf(s)]);
+        source={source}
+        change={(s) => {
+          setSource(s);
           setRows([]);
           setNotice("");
         }}
@@ -102,7 +108,9 @@ function ArtistSearch({
             disabled={busy}
             onClick={() => choose(row.image)}
           >
-            <Cover artist path={row.name} src={row.image} />
+            <span className="artist-tile">
+              <Cover artist path={row.name} src={row.image} />
+            </span>
             <b>{row.name}</b>
           </button>
         ))}
