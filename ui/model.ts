@@ -16,7 +16,11 @@ export const names: Record<string, string> = {
 };
 export type Fields = Record<string, string>;
 type CoverState = "none" | "ready" | "unreadable" | "pending";
+export type ArtistPhoto = { kind: number; description: string };
+export type PhotoEdit = ArtistPhoto & { index: number | null; data: string };
 export type Track = {
+  artistPhotos?: ArtistPhoto[];
+  photoEdits?: PhotoEdit[];
   path: string;
   stamp: string;
   externalIds?: Record<string, string>;
@@ -156,12 +160,26 @@ export function filter(tracks: Track[], query: string, kind: number) {
 }
 
 export type LibraryGroup = {
+  portrait?: { track: Track; index: number };
   id: string;
   name: string;
   artist: string;
   cover: Track;
   tracks: Track[];
 };
+
+// Split display credits without changing the original tag or writing inferred separators.
+export function artistNames(value = "") {
+  const names = new Map<string, string>();
+  for (const part of value.split(
+    /(?:[\r\n、,，;；&＆|×／]|\s*\/\s*|\s+\+\s+|\b(?:feat|ft)\.?\s+|\s+with\s+)/i,
+  )) {
+    const name = part.trim();
+    if (name && !names.has(name.toLowerCase()))
+      names.set(name.toLowerCase(), name);
+  }
+  return [...names.values()];
+}
 
 export function groupTracks(
   tracks: Track[],
@@ -171,18 +189,34 @@ export function groupTracks(
   const groups = new Map<string, LibraryGroup>();
   for (const track of tracks) {
     const fields = track.fields;
-    const name = fields[by]?.trim() || "";
-    const artist =
-      by === "album" && name
-        ? fields.albumArtist?.trim() || fields.artist?.trim() || ""
-        : "";
-    const id = JSON.stringify([by, name.toLowerCase(), artist.toLowerCase()]);
-    const group = groups.get(id);
-    if (!group) {
-      groups.set(id, { id, name, artist, cover: track, tracks: [track] });
-    } else {
-      group.tracks.push(track);
-      if (!group.cover.thumbKey && track.thumbKey) group.cover = track;
+    const names =
+      by === "artist"
+        ? artistNames(fields.artist)
+        : [fields.album?.trim() || ""];
+    if (!names.length) names.push("");
+    for (const name of names) {
+      const artist =
+        by === "album" && name
+          ? fields.albumArtist?.trim() || fields.artist?.trim() || ""
+          : "";
+      const id = JSON.stringify([by, name.toLowerCase(), artist.toLowerCase()]);
+      let group = groups.get(id);
+      if (!group) {
+        group = { id, name, artist, cover: track, tracks: [track] };
+        groups.set(id, group);
+      } else {
+        group.tracks.push(track);
+        if (!group.cover.thumbKey && track.thumbKey) group.cover = track;
+      }
+      if (by === "artist" && track.artistPhotos?.length) {
+        const index = track.artistPhotos.findIndex(
+          (p) =>
+            name && p.description.trim().toLowerCase() === name.toLowerCase(),
+        );
+        if (index >= 0 || (!group.portrait && names.length === 1)) {
+          group.portrait = { track, index: Math.max(0, index) };
+        }
+      }
     }
   }
   const { compare } = new Intl.Collator(locale, {

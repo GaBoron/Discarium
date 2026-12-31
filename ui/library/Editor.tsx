@@ -2,6 +2,7 @@ import { api } from "../api";
 import { text as tr, message } from "../shared/locale";
 import { ConvertLyrics } from "../lyrics/ConvertLyrics";
 import { LyricCode } from "../lyrics/LyricCode";
+import { ArtistPictures } from "./ArtistPictures";
 import { useState } from "react";
 import {
   Search,
@@ -127,7 +128,12 @@ export function Editor({
           </div>
         </div>
         <Tabs
-          labels={[tr("基本标签"), tr("内嵌歌词"), tr("封面")]}
+          labels={[
+            tr("基本标签"),
+            tr("内嵌歌词"),
+            tr("封面"),
+            tr("艺术家图片"),
+          ]}
           active={tab}
           onChange={switchTo}
         />
@@ -156,6 +162,13 @@ export function Editor({
                     change={(v) => change("lyrics", v)}
                   />
                 </div>
+              ) : tab === 3 ? (
+                <ArtistPictures
+                  key={draft.stamp}
+                  draft={draft}
+                  update={update}
+                  report={report}
+                />
               ) : (
                 <div className="artwork">
                   <Cover

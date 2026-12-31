@@ -110,12 +110,33 @@ async fn allow_preview(
     .await
 }
 #[tauri::command]
+async fn artist_photo(
+    state: tauri::State<'_, Shared>,
+    path: PathBuf,
+    stamp: String,
+    index: usize,
+    small: bool,
+) -> Result<tauri::ipc::Response, String> {
+    let shared = state.inner().clone();
+    work(move || {
+        shared
+            .lock()
+            .map_err(|_| anyhow::anyhow!("曲库忙"))?
+            .check(&path)?;
+        Ok(tauri::ipc::Response::new(tags::portraits::read(
+            &path, &stamp, index, small,
+        )?))
+    })
+    .await
+}
+#[tauri::command]
 async fn save(
     state: tauri::State<'_, Shared>,
     path: PathBuf,
     stamp: String,
     patch: Fields,
     cover: Option<String>,
+    photos: Option<Vec<tags::portraits::PortraitEdit>>,
 ) -> Result<SaveOutcome, String> {
     let shared = state.inner().clone();
     work(move || {
@@ -124,12 +145,18 @@ async fn save(
         let journal = library.journal()?;
         journal.check_folder(&library.roots()?)?;
         let saved = journal.replace(&path, &stamp, |tmp| {
-            tags::edit(tmp, &patch, cover.as_deref())
+            tags::edit_with_photos(
+                tmp,
+                &patch,
+                cover.as_deref(),
+                photos.as_deref().unwrap_or_default(),
+            )
         })?;
         Ok(library.record_save(&path, &stamp, saved, cover.is_some()))
     })
     .await
 }
+
 #[tauri::command]
 async fn backup_status(
     state: tauri::State<'_, Shared>,
@@ -171,6 +198,10 @@ async fn restore_backup(
         Ok(library.record_save(&path, &stamp, restored, true))
     })
     .await
+}
+#[tauri::command]
+async fn artist_images(query: String, source: String) -> Result<Vec<online::ArtistImage>, String> {
+    work(move || online::artist_images(&query, &source)).await
 }
 #[tauri::command]
 async fn search(query: String, source: String) -> Result<Vec<online::Candidate>, String> {
@@ -308,6 +339,8 @@ fn main() {
             scan,
             open_track,
             thumbnail,
+            artist_photo,
+            artist_images,
             allow_preview,
             save,
             backup_status,

@@ -1,5 +1,5 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
-import type { Candidate, Fields, Library, Track } from "./model";
+import type { Candidate, Fields, Library, Track, PhotoEdit } from "./model";
 
 type SaveOutcome = {
   track: Track;
@@ -17,12 +17,20 @@ export const api = {
     invoke<Library>("scan", { add, remove, rebuild }),
   thumbnail: (key: string) => invoke<ArrayBuffer>("thumbnail", { key }),
   read: (path: string) => invoke<Track>("open_track", { path }),
-  save: (t: Track, patch: Fields, cover?: string) =>
+  artistImages: (query: string, source: string) =>
+    invoke<{ name: string; image: string }[]>("artist_images", {
+      query,
+      source,
+    }),
+  artistPhoto: (path: string, stamp: string, index: number, small = false) =>
+    invoke<ArrayBuffer>("artist_photo", { path, stamp, index, small }),
+  save: (t: Track, patch: Fields, cover?: string, photos?: PhotoEdit[]) =>
     invoke<SaveOutcome>("save", {
       path: t.path,
       stamp: t.stamp,
       patch,
       cover: cover ?? null,
+      photos: photos ?? null,
     }),
   search: (query: string, source: string) =>
     invoke<Candidate[]>("search", { query, source }),

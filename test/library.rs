@@ -160,6 +160,22 @@ fn roundtrip() -> anyhow::Result<()> {
     Ok(())
 }
 #[test]
+#[ignore = "requires live artist search and image services"]
+fn live_artist_images() -> anyhow::Result<()> {
+    for source in ["网易云音乐", "QQ 音乐"] {
+        let rows = online::artist_images("Adele", source)?;
+        let row = rows
+            .iter()
+            .find(|r| r.name == "Adele")
+            .expect("matching artist");
+        let image = online::cover(&row.image)?;
+        assert!(!tags::thumbnail_from_data_url(&image)?.is_empty());
+        println!("{source}: {} images", rows.len());
+    }
+    Ok(())
+}
+
+#[test]
 #[ignore = "network"]
 fn metadata_search() {
     assert!(online::cover("https://example.org/not-an-image").is_err());

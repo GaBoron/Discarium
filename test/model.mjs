@@ -33,6 +33,18 @@ test("artist lists combine spelling variants and put untagged songs last", () =>
   assert.equal(groups[0].cover, second);
 });
 
+test("collaborations belong to each artist once with the corresponding embedded portrait", () => {
+  const duet = {
+    ...a,
+    fields: { artist: "Alpha\nBeta / Alpha feat. Gamma & Delta、beta; Echo" },
+    artistPhotos: [{kind:8, description:"Beta"}, {kind:7, description:"Alpha"}],
+  };
+  const groups = groupTracks([duet], "artist", "en");
+  assert.deepEqual(groups.map(g => g.name), ["Alpha","Beta","Delta","Echo","Gamma"]);
+  assert.ok(groups.every(g => g.tracks.length === 1 && g.tracks[0] === duet));
+  assert.deepEqual(groups.map(g => g.portrait?.index), [1,0,undefined,undefined,undefined]);
+});
+
 test("album lists keep guest tracks together and distinguish namesakes", () => {
   const guest = { ...b, fields: { artist: "乙", albumArtist: "甲", album: "Tide" } };
   const other = { ...b, fields: { artist: "乙", album: "Tide" } };

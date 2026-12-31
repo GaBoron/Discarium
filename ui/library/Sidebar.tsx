@@ -394,7 +394,10 @@ export function Sidebar({
             >
               {"tracks" in t ? (
                 <>
-                  <LibraryCover key={t.cover.thumbKey} track={t.cover} />
+                  <LibraryCover
+                    track={t.portrait?.track ?? t.cover}
+                    portrait={t.portrait?.index}
+                  />
                   <span className="grow">
                     <b>{groupLabel(t)}</b>
                     <small>

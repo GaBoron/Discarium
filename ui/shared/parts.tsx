@@ -1,6 +1,6 @@
 import { text as tr } from "./locale";
 import { motion } from "motion/react";
-import { X, Disc3 } from "lucide-react";
+import { X, Disc3, UserRound } from "lucide-react";
 import {
   useLayoutEffect,
   useId,
@@ -130,12 +130,14 @@ export function TransitionItem({
 }
 
 export function Cover({
+  artist = false,
   path,
   src,
   fallback,
   coverState,
 }: {
   path: string;
+  artist?: boolean;
   src?: string;
   fallback?: string;
   coverState?: "none" | "ready" | "unreadable" | "pending";
@@ -152,8 +154,10 @@ export function Cover({
     "#d95170",
     "#b48c52",
   ][seed % 6];
-  const tip =
-    coverState === "unreadable"
+  const Placeholder = artist ? UserRound : Disc3;
+  const tip = artist
+    ? tr("艺术家图片")
+    : coverState === "unreadable"
       ? tr("封面无法预览")
       : coverState === "pending"
         ? tr("缩略图暂未生成")
@@ -166,11 +170,11 @@ export function Cover({
       loading={image.startsWith("https:") ? "lazy" : "eager"}
       referrerPolicy="no-referrer"
       onError={() => setFailed((prev) => [...prev.slice(-1), image])}
-      alt={tr("专辑封面")}
+      alt={tr(artist ? "艺术家图片" : "专辑封面")}
     />
   ) : (
     <span className="art placeholder" style={{ color }} data-tip={tip}>
-      <Disc3 size="61%" strokeWidth={1.35} />
+      <Placeholder size="61%" strokeWidth={1.35} />
     </span>
   );
 }
@@ -282,6 +286,9 @@ export function FieldsForm({
         .map(([k, label]) => (
           <label key={k} className={k === "comment" ? "wide" : ""}>
             {tr(label)}
+            {(k === "artist" || k === "albumArtist") && (
+              <small className="artist-hint">{tr("多位歌手请分行填写")}</small>
+            )}
             <textarea
               rows={k === "comment" ? 3 : 1}
               placeholder={k === "date" ? "YYYY-MM-DD" : tr("未填写")}

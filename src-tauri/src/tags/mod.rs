@@ -1,4 +1,5 @@
 mod audio;
+pub mod portraits;
 use ItemKey::*;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -51,6 +52,8 @@ pub struct Track {
     #[serde(rename = "externalIds", default, skip_serializing_if = "Fields::is_empty")]
     pub external_ids: Fields,
     pub cover: String,
+    #[serde(rename = "artistPhotos", default, skip_serializing_if = "Vec::is_empty")]
+    pub artist_photos: Vec<portraits::Portrait>,
     #[serde(rename = "thumbKey", default, skip_serializing_if = "Option::is_none")]
     pub thumb_key: Option<String>,
     #[serde(rename = "coverState", default)]
@@ -218,6 +221,7 @@ fn describe(
             path: path.to_string_lossy().into_owned(),
             fields: fields(&tags, summary),
             external_ids,
+            artist_photos: portraits::descriptions(&tags),
             cover,
             thumb_key: None,
             cover_state,
@@ -302,11 +306,23 @@ fn decode_cover(data: &str) -> Result<Picture> {
     Ok(Picture::from_reader(&mut Cursor::new(bytes))?)
 }
 
+fn ape_companion(tag: &Tag) -> ApeTag {
+    let mut companion = tag.clone();
+    companion.clear();
+    ApeTag::from(companion)
+}
+
+fn restore_ape(tag: &mut Tag, native: ApeTag) {
+    let mut updated = Tag::from(native);
+    for item in tag.items() {
+        updated.push_unchecked(item.clone());
+    }
+    *tag = updated;
+}
+
 fn patch_cover(tag: &mut Tag, data: &str) -> Result<()> {
     if tag.tag_type() == TagType::Ape {
-        let mut companion = tag.clone();
-        companion.clear();
-        let mut native = ApeTag::from(companion);
+        let mut native = ape_companion(tag);
         if let Some(item) = ape_cover(&native) {
             ensure!(item.value().binary().is_some(), "APEv2 封面不是二进制数据");
             let key = item.key().to_owned();
@@ -319,11 +335,7 @@ fn patch_cover(tag: &mut Tag, data: &str) -> Result<()> {
                 ItemValue::Binary(picture.as_ape_bytes()),
             )?);
         }
-        let mut updated = Tag::from(native);
-        for item in tag.items() {
-            updated.push_unchecked(item.clone());
-        }
-        *tag = updated;
+        restore_ape(tag, native);
         return Ok(());
     }
     let index = picture_index(tag);
@@ -382,7 +394,17 @@ fn verify_tag(expected: &Tag, actual: &Tag) -> Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn edit(tmp: &Path, patch: &Fields, cover: Option<&str>) -> Result<Track> {
+    edit_with_photos(tmp, patch, cover, &[])
+}
+
+pub fn edit_with_photos(
+    tmp: &Path,
+    patch: &Fields,
+    cover: Option<&str>,
+    photos: &[portraits::PortraitEdit],
+) -> Result<Track> {
     let mut before = strict_read(tmp)?;
     // Lofty 0.26 buffers the complete file for these writers. Bound their
     // input while leaving its streaming splice paths available for large PCM.
@@ -405,6 +427,7 @@ pub fn edit(tmp: &Path, patch: &Fields, cover: Option<&str>) -> Result<Track> {
         );
         patch_cover(&mut tag, data)?;
     }
+    portraits::patch(&mut tag, before.tags(), photos)?;
     let media = audio::fingerprint(tmp, before.file_type())?;
     let mut options = WriteOptions::new()
         .implicit_truncation(false)

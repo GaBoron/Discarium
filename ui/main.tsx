@@ -69,7 +69,8 @@ function App() {
   const artChanged =
     track?.cover !== draft?.cover ||
     (track?.coverState === "unreadable" && draft?.coverState === "none");
-  const dirty = Object.keys(patch).length > 0 || artChanged;
+  const dirty =
+    Object.keys(patch).length > 0 || artChanged || !!draft?.photoEdits?.length;
   const [question, ask] = useState<string>();
   const answer = useRef<(ok: boolean) => void>(undefined);
   function discard(exiting = false) {
@@ -192,6 +193,7 @@ function App() {
         track,
         patch,
         artChanged ? draft.cover : undefined,
+        draft.photoEdits,
       );
       setTrack(result.track);
       update(result.track);
@@ -532,6 +534,12 @@ function App() {
                 {artChanged && (
                   <p>{draft.cover ? tr("更新封面") : tr("移除封面")}</p>
                 )}
+                {draft.photoEdits?.map((edit, i) => (
+                  <p key={i}>
+                    {edit.data ? tr("更新艺术家图片") : tr("移除艺术家图片")} ·{" "}
+                    {edit.description || tr("未命名")}
+                  </p>
+                ))}
                 <p>{tr("每首歌保留写入前的完整文件。")}</p>
               </div>
               <footer>

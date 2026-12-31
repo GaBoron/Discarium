@@ -212,6 +212,70 @@ pub(crate) fn parse_itunes_results(json: &Value, prefix_id: Option<&str>) -> Res
     Ok(list)
 }
 
+#[derive(Serialize)]
+pub struct ArtistImage {
+    pub name: String,
+    pub image: String,
+}
+
+pub fn artist_images(query: &str, source: &str) -> Result<Vec<ArtistImage>> {
+    let query = query.trim();
+    ensure!(!query.is_empty(), "请输入艺术家名称");
+    let http = client()?;
+    let (request, pointer, keys): (_, _, &[&str]) = match source {
+        "网易云音乐" => (
+            http.get("https://music.163.com/api/cloudsearch/pc")
+                .header("Referer", "https://music.163.com/")
+                .query(&[
+                    ("s", query),
+                    ("type", "100"),
+                    ("limit", "10"),
+                    ("offset", "0"),
+                    ("total", "true"),
+                ]),
+            "/result/artists",
+            &["img1v1Url", "picUrl"],
+        ),
+        "QQ 音乐" => (
+            http.get("https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg")
+                .header("Referer", "https://y.qq.com/")
+                .query(&[("key", query), ("format", "json")]),
+            "/data/singer/itemlist",
+            &["pic"],
+        ),
+        _ => anyhow::bail!("不支持的图片来源"),
+    };
+    let response = request.send()?.error_for_status()?;
+    let json: Value = serde_json::from_reader(response.take(2 * 1024 * 1024))?;
+    let mut images = Vec::new();
+    for artist in json
+        .pointer(pointer)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(10)
+    {
+        let name = text(&artist["name"]);
+        if name.is_empty() {
+            continue;
+        }
+        for &key in keys {
+            let image = text(&artist[key])
+                .replacen("http://", "https://", 1)
+                .replace("T001R150x150", "T001R800x800");
+            if reqwest::Url::parse(&image).is_ok_and(|u| allowed_cover(&u))
+                && !images.iter().any(|row: &ArtistImage| row.image == image)
+            {
+                images.push(ArtistImage {
+                    name: name.clone(),
+                    image,
+                });
+            }
+        }
+    }
+    Ok(images)
+}
+
 pub fn search(query: &str, source: &str) -> Result<Vec<Candidate>> {
     if !matches!(
         source,

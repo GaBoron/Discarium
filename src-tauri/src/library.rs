@@ -12,7 +12,7 @@ use std::{
 use walkdir::WalkDir;
 
 pub const DEFAULT_MAX_BYTES: u64 = 64 * 1024 * 1024;
-const INDEX_VERSION: u32 = 2;
+const INDEX_VERSION: u32 = 3;
 const INDEX_FILE: &str = "index-v2.json";
 const DELTA_FILE: &str = "index-v2.delta.jsonl";
 const THUMBS_DIR: &str = "thumbs";
@@ -56,6 +56,8 @@ pub struct CacheStats {
 
 #[derive(Serialize, Deserialize, Clone)]
 struct CachedEntry {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    artist_photos: Vec<tags::portraits::Portrait>,
     path: String,
     stamp: String,
     fields: Fields,
@@ -380,6 +382,7 @@ impl Library {
             fields: entry.fields.clone(),
             external_ids: Fields::new(),
             cover: String::new(),
+            artist_photos: entry.artist_photos.clone(),
             thumb_key: entry.thumb.clone(),
             cover_state: entry.cover_state,
             seconds: entry.seconds,
@@ -823,6 +826,7 @@ impl Library {
                         };
                         let touched = self.bump_seq();
                         let entry = CachedEntry {
+                            artist_photos: track.artist_photos.clone(),
                             path: track.path.clone(),
                             stamp: track.stamp.clone(),
                             fields: track.fields.clone(),
@@ -1048,6 +1052,7 @@ impl Library {
 
         let touched = self.bump_seq();
         let entry = CachedEntry {
+            artist_photos: saved.artist_photos.clone(),
             path: saved.path.clone(),
             stamp: saved.stamp.clone(),
             fields,

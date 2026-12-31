@@ -28,6 +28,67 @@ use lofty::{
 use std::{fs, io::Cursor};
 
 #[test]
+fn artist_photos_are_independent_of_cover_and_each_other() -> Result<()> {
+    use tags::portraits::PortraitEdit;
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("duet.wav");
+    write_synthetic_wav(&file, "标题", "甲", None)?;
+    let cover = tags::artwork(&make_cover_png(1)?)?;
+    let photo = |index, name: &str, data: String| PortraitEdit {
+        index,
+        kind: 8,
+        description: name.into(),
+        data,
+    };
+    let first = tags::artwork(&make_cover_png(2)?)?;
+    let second = tags::artwork(&make_cover_png(3)?)?;
+    let saved = tags::edit_with_photos(
+        &file,
+        &tags::Fields::from([("artist".into(), "甲\n乙".into())]),
+        Some(&cover),
+        &[
+            photo(None, "甲", first.clone()),
+            photo(None, "乙", second.clone()),
+        ],
+    )?;
+    assert_eq!(
+        saved
+            .artist_photos
+            .iter()
+            .map(|p| p.description.as_str())
+            .collect::<Vec<_>>(),
+        ["甲", "乙"]
+    );
+    assert_eq!(
+        tags::read_summary(&file)?.0.artist_photos,
+        saved.artist_photos
+    );
+    assert_eq!(
+        tags::portraits::read(&file, &saved.stamp, 1, false)?,
+        second.as_bytes()
+    );
+    assert!(!tags::portraits::read(&file, &saved.stamp, 0, true)?.is_empty());
+    let updated = tags::edit_with_photos(
+        &file,
+        &tags::Fields::new(),
+        None,
+        &[
+            photo(Some(0), "", String::new()),
+            photo(Some(1), "", first.clone()),
+        ],
+    )?;
+    assert_eq!(updated.artist_photos, saved.artist_photos[1..]);
+    assert_eq!(updated.fields["artist"], "甲\n乙");
+    assert_eq!(updated.cover, cover);
+    assert_eq!(
+        tags::portraits::read(&file, &updated.stamp, 0, false)?,
+        first.as_bytes()
+    );
+    assert!(tags::portraits::read(&file, &saved.stamp, 0, false).is_err());
+    Ok(())
+}
+
+#[test]
 fn values_totals_and_artwork() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let file = dir.path().join("signal.wav");
@@ -257,5 +318,61 @@ fn damaged_cover_and_unrepresentable_input() -> Result<()> {
         tags::edit(&path, &tags::Fields::new(), Some(&replacement))?.cover,
         replacement
     );
+    Ok(())
+}
+#[test]
+#[ignore = "requires FFmpeg"]
+fn portrait_formats() -> Result<()> {
+    use tags::portraits::PortraitEdit;
+    let dir = tempfile::tempdir()?;
+    let cover = tags::artwork(&make_cover_png(1)?)?;
+    let data = tags::artwork(&make_cover_png(2)?)?;
+    for ext in ["mp3", "flac", "ogg", "opus", "aiff", "wv", "m4a"] {
+        println!("{ext}");
+        let path = dir.path().join(format!("signal.{ext}"));
+        assert!(
+            std::process::Command::new("ffmpeg")
+                .args([
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "anullsrc",
+                    "-t",
+                    "1"
+                ])
+                .arg(&path)
+                .status()?
+                .success()
+        );
+        let edit = PortraitEdit {
+            index: None,
+            kind: 7,
+            description: "甲".into(),
+            data: data.clone(),
+        };
+        let result = tags::edit_with_photos(&path, &tags::Fields::new(), Some(&cover), &[edit]);
+        if ext == "m4a" {
+            assert!(result.is_err());
+            continue;
+        }
+        let saved = result?;
+        assert_eq!(saved.cover, cover);
+        assert_eq!(saved.artist_photos[0].kind, 7);
+        assert_eq!(
+            tags::portraits::read(&path, &saved.stamp, 0, false)?,
+            data.as_bytes()
+        );
+        let remove = PortraitEdit {
+            index: Some(0),
+            kind: 7,
+            description: String::new(),
+            data: String::new(),
+        };
+        let cleared = tags::edit_with_photos(&path, &tags::Fields::new(), None, &[remove])?;
+        assert!(cleared.artist_photos.is_empty());
+        assert_eq!(cleared.cover, cover);
+    }
     Ok(())
 }

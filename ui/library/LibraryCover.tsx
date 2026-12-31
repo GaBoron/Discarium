@@ -4,10 +4,23 @@ import type { Track } from "../model";
 import { Cover } from "../shared/parts";
 import { createThumbnailCache } from "./thumbnails";
 
-const subscribe = createThumbnailCache(api.thumbnail);
+const subscribe = createThumbnailCache((key) => {
+  if (!key.startsWith("[")) return api.thumbnail(key);
+  const [path, stamp, index] = JSON.parse(key);
+  return api.artistPhoto(path, stamp, index, true);
+});
 
-export function LibraryCover({ track }: { track: Track }) {
-  const key = track.thumbKey;
+export function LibraryCover({
+  track,
+  portrait,
+}: {
+  track: Track;
+  portrait?: number;
+}) {
+  const key =
+    portrait === undefined
+      ? track.thumbKey
+      : JSON.stringify([track.path, track.stamp, portrait]);
   const [image, setImage] = useState<{ key: string; url: string }>();
   useEffect(() => {
     if (!key) return;
@@ -25,6 +38,7 @@ export function LibraryCover({ track }: { track: Track }) {
   return (
     <Cover
       path={track.path}
+      artist={portrait !== undefined}
       src={src}
       coverState={
         track.coverState === "ready" && !src ? "pending" : track.coverState
