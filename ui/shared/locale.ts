@@ -138,11 +138,17 @@ const english: Record<string, string> = {
   "已停止搜索，保留已完成的结果。":
     "Search stopped. Completed results are available below.",
   搜索封面: "Search artwork",
+  已选: "Selected",
+  仅看有更改的歌曲: "Changes only",
+  搜索内容: "Search for",
+  待搜索歌曲: "Search queue",
+  "全部来源会按列表顺序尝试，找到可用结果后停止。":
+    "All sources are tried in order until a usable result is found.",
+  "只向所选平台发送搜索词。确认写入前不会修改文件。":
+    "Only selected services receive search terms. Review changes before saving.",
   批量搜索: "Batch search",
   仅补全缺失: "Fill missing only",
   覆盖已有: "Replace existing",
-  "只向所选平台发送搜索词。确认写入前不会修改文件。":
-    "Only the selected service receives search terms. Review changes before saving.",
   "仅写入勾选项，校验成功后清理临时备份。":
     "Only checked changes will be saved. Temporary backups are removed after verification.",
   匹配歌曲: "Matching track",
@@ -188,7 +194,7 @@ const english: Record<string, string> = {
     "Leave the studio and discard unapplied edits?",
   "放弃未保存的修改并退出？": "Discard unsaved changes and quit?",
   "放弃这首歌尚未保存的修改？": "Discard changes to this song?",
-  "标签已保存": "Tags saved",
+  标签已保存: "Tags saved",
   制作歌词: "Lyric studio",
   音乐文件夹: "Music folders",
   设置: "Settings",
@@ -225,7 +231,8 @@ const english: Record<string, string> = {
     "Scans remove stale entries and keep up to 64 MB of index data and artwork thumbnails.",
   重建缓存: "Rebuild cache",
   写入与备份: "Saving and backups",
-  "写入校验成功后清理临时备份。": "Temporary backups are removed after verification.",
+  "写入校验成功后清理临时备份。":
+    "Temporary backups are removed after verification.",
   选择: "Choose",
   恢复默认: "Reset",
   已登记备份: "Registered backups",

@@ -19,7 +19,7 @@ const hook = registerHooks({
     return next(specifier, context);
   },
 });
-const { createLookup, saveResult, categories } =
+const { createLookup, saveResult, categories, defaults, providers } =
   await import("../ui/library/batchLookup.ts");
 hook.deregister();
 globalThis.document = { documentElement: { lang: "zh-CN" } };
@@ -72,7 +72,7 @@ test("artist lookup suppresses fan pages and unrelated recommendations", () => {
 test("preview streams changes and saves only confirmed fields and photos in one write", async () => {
   const stages = [];
   const find = createLookup(
-    "网易云音乐",
+    defaults,
     categories,
     true,
     () => false,
@@ -116,7 +116,7 @@ test("preview streams changes and saves only confirmed fields and photos in one 
 test("missing-only mode skips existing images and lyrics, and shares portrait searches", async () => {
   let calls = 0;
   const find = createLookup(
-    "QQ音乐",
+    { ...defaults, 艺术家图片: "QQ音乐" },
     ["专辑封面", "艺术家图片", "内嵌歌词"],
     true,
     () => false,
@@ -140,7 +140,7 @@ test("missing-only mode skips existing images and lyrics, and shares portrait se
 });
 test("conflicting recordings, mismatched albums and cancelled requests do not fill artwork", async () => {
   const find = createLookup(
-    "网易云音乐",
+    defaults,
     ["专辑封面"],
     true,
     () => false,
@@ -155,7 +155,7 @@ test("conflicting recordings, mismatched albums and cancelled requests do not fi
     assert.deepEqual((await find({ ...track, fields })).changes, []);
   let cancelled = false;
   const cancel = createLookup(
-    "网易云音乐",
+    defaults,
     ["内嵌歌词", "艺术家图片"],
     true,
     () => cancelled,
@@ -169,5 +169,67 @@ test("conflicting recordings, mismatched albums and cancelled requests do not fi
   );
   const row = await cancel(track);
   assert.deepEqual(row.changes, []);
+  assert.deepEqual(row.notes, []);
+});
+
+test("batch sources share a recording by provider and forward lyric context", async () => {
+  const calls = [];
+  const find = createLookup(
+    { ...defaults, 内嵌歌词: "PetitLyrics", 艺术家图片: "QQ音乐" },
+    categories,
+    true,
+    () => false,
+    noop,
+    {
+      ...service,
+      search: async (words, source) => {
+        calls.push([words, source]);
+        return [
+          { ...candidate, id: source + "-id", context: { token: source } },
+        ];
+      },
+      lyrics: async (...args) => {
+        calls.push(args);
+        return "sample";
+      },
+    },
+  );
+  const row = await find(track);
+  assert.deepEqual(calls, [
+    ["Dawn Alpha", "网易云音乐"],
+    ["Dawn", "PetitLyrics"],
+    ["PetitLyrics-id", "PetitLyrics", { token: "PetitLyrics" }],
+  ]);
+  assert.deepEqual(
+    row.changes.map((c) => c.source),
+    ["网易云音乐", "网易云音乐", "PetitLyrics", "QQ音乐"],
+  );
+  assert.equal(row.matches.length, 2);
+});
+
+test("all lyric sources stop on success and never request metadata-only catalogs", async () => {
+  assert.equal(providers.内嵌歌词.length, 11);
+  assert.ok(!providers.内嵌歌词.includes("MusicBrainz"));
+  const calls = [];
+  const find = createLookup(
+    { ...defaults, 内嵌歌词: "全部来源" },
+    ["内嵌歌词"],
+    false,
+    () => false,
+    noop,
+    {
+      search: async (_, source) => {
+        calls.push(source);
+        if (calls.length === 1) throw Error("offline");
+        return [candidate];
+      },
+      lyrics: async () => (calls.length === 2 ? "" : "sample"),
+    },
+  );
+  const row = await find(track);
+  assert.deepEqual(calls, providers.内嵌歌词.slice(0, 3));
+  assert.deepEqual(row.changes, [
+    { key: "lyrics", value: "sample", source: calls[2] },
+  ]);
   assert.deepEqual(row.notes, []);
 });

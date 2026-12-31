@@ -2,6 +2,7 @@ import { text as tr } from "../shared/locale";
 import { useState, useMemo, useRef, useLayoutEffect } from "react";
 import {
   ListFilter,
+  PenLine,
   ArrowDown,
   Search,
   ListChecks,
@@ -184,6 +185,16 @@ export function Sidebar({
     () => (marked.size ? tracks.filter((t) => marked.has(t.path)) : []),
     [tracks, marked],
   );
+  const allMarked =
+    multi && results.length > 0 && results.every((t) => marked.has(t.path));
+  function toggleResults() {
+    const next = new Set(marked);
+    for (const t of results) {
+      if (allMarked) next.delete(t.path);
+      else next.add(t.path);
+    }
+    mark([...next]);
+  }
   return (
     <aside className="column" inert={hidden}>
       <header data-tauri-drag-region>
@@ -271,7 +282,9 @@ export function Sidebar({
         </AnimatePresence>
       </div>
       <div className="counter">
-        {detail ? (
+        {multi ? (
+          tr("已选")
+        ) : detail ? (
           <button
             className="group-back"
             disabled={multi}
@@ -296,7 +309,7 @@ export function Sidebar({
         ) : (
           labels[kind]
         )}
-        <small>{rows.length}</small>
+        <small>{multi ? selected.length + tr(" 首") : rows.length}</small>
         <AnimatePresence mode="popLayout" initial={false}>
           {!multi && !overview && (
             <motion.div
@@ -336,9 +349,10 @@ export function Sidebar({
               initial={{ x: 16, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: 16, opacity: 0 }}
-              onClick={() => mark(results.map((t) => t.path))}
+              disabled={!results.length}
+              onClick={toggleResults}
             >
-              {tr("全选结果")}
+              {tr(allMarked ? "取消全选" : "全选结果")}
             </motion.button>
           )}
         </AnimatePresence>
@@ -475,18 +489,21 @@ export function Sidebar({
           >
             <footer className="batch-actions">
               <button
+                aria-label={tr("取消")}
+                title={tr("取消")}
                 onClick={() => {
                   select(false);
                   mark([]);
                 }}
               >
-                {tr("取消")}
+                <X />
               </button>
               <button
                 className="pale"
                 disabled={!selected.length}
                 onClick={() => batch(selected, true)}
               >
+                <Search />
                 {tr("批量搜索")}
               </button>
               <button
@@ -494,9 +511,8 @@ export function Sidebar({
                 disabled={!selected.length}
                 onClick={() => batch(selected)}
               >
-                {tr("编辑 ")}
-                {selected.length}
-                {tr(" 首")}
+                <PenLine />
+                {tr("批量编辑")}
               </button>
             </footer>
           </motion.div>

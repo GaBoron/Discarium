@@ -8,10 +8,21 @@ import {
   portraitIndex,
   title,
   type Track,
+  type Candidate,
   type Fields,
   type PhotoEdit,
 } from "../model";
-import { scoreCandidate, splitArtists } from "../lookup/matching";
+import {
+  coverSources,
+  portraitSources,
+  lyricSources,
+  metadataSources,
+} from "../lookup/sources";
+import {
+  removeVersionNoise,
+  scoreCandidate,
+  splitArtists,
+} from "../lookup/matching";
 import { message, text as tr } from "../shared/locale";
 
 export const categories = [
@@ -21,7 +32,22 @@ export const categories = [
   "内嵌歌词",
 ] as const;
 export type Category = (typeof categories)[number];
+export type Sources = Record<Category, string>;
+export const providers: Record<Category, string[]> = {
+  专辑封面: coverSources,
+  艺术家图片: portraitSources,
+  基本标签: metadataSources,
+  内嵌歌词: lyricSources,
+};
+export const defaults: Sources = {
+  专辑封面: "网易云音乐",
+  艺术家图片: "网易云音乐",
+  基本标签: "网易云音乐",
+  内嵌歌词: "网易云音乐",
+};
+
 export type Change = {
+  source: string;
   key: string;
   value: string;
   photo?: { name: string; index: number };
@@ -30,11 +56,11 @@ export type ResultRow = {
   track: Track;
   changes: Change[];
   notes: string[];
-  match?: string;
+  matches: string[];
 };
 
 export function createLookup(
-  source: string,
+  sources: Sources,
   enabled: Category[],
   missing: boolean,
   stopped: () => boolean,
@@ -45,29 +71,40 @@ export function createLookup(
   return async (track: Track): Promise<ResultRow> => {
     const changes: Change[] = [];
     const notes: string[] = [];
-    const result: ResultRow = { track, changes, notes };
+    const result: ResultRow = { track, changes, notes, matches: [] };
     const report = (label: string) =>
-      stage(label, { ...result, changes: [...changes], notes: [...notes] });
+      stage(label, {
+        ...result,
+        matches: [...result.matches],
+        changes: [...changes],
+        notes: [...notes],
+      });
     const { fields } = track;
-    const art = enabled.includes("专辑封面") && (!missing || !hasCover(track));
-    const lyrics =
-      enabled.includes("内嵌歌词") && (!missing || !track.embedded);
-    const tags = enabled.includes("基本标签");
+    const wanted = {
+      基本标签: enabled.includes("基本标签"),
+      专辑封面: enabled.includes("专辑封面") && (!missing || !hasCover(track)),
+      内嵌歌词: enabled.includes("内嵌歌词") && (!missing || !track.embedded),
+    };
     const artists = artistNames(fields.artist);
-    if (art || tags || lyrics) {
-      report("匹配歌曲");
-      try {
-        const query = {
-          title: title(track),
-          artists: splitArtists(fields.artist || ""),
-          album: fields.album || "",
-          durationMs: track.seconds ? track.seconds * 1000 : undefined,
-          externalIds: track.externalIds,
-        };
-        const rows = await service.search(
-          [query.title, ...artists].join(" "),
-          source,
-        );
+    const query = {
+      title: title(track),
+      artists: splitArtists(fields.artist || ""),
+      album: fields.album || "",
+      albumArtists: splitArtists(fields.albumArtist || ""),
+      durationMs: track.seconds ? track.seconds * 1000 : undefined,
+      externalIds: track.externalIds,
+    };
+    // Share a recording lookup across categories, never across tracks.
+    const matches = new Map<string, Candidate | undefined>();
+    const enrichedSources = new Set<string>();
+    async function match(source: string) {
+      if (!matches.has(source)) {
+        report("匹配歌曲");
+        const words =
+          source === "PetitLyrics"
+            ? removeVersionNoise(query.title) || query.title
+            : [query.title, ...artists].join(" ");
+        const rows = await service.search(words, source);
         const best = rows
           .map((row) => ({
             row,
@@ -77,57 +114,96 @@ export function createLookup(
             ({ rank }) => rank.passesAutomaticGate && !rank.artistConflict,
           )
           .sort((a, b) => b.rank.score - a.rank.score)[0]?.row;
-        if (!best) notes.push(tr("未找到可靠匹配"));
-        else {
-          result.match = [
-            best.fields.title,
-            best.fields.artist,
-            best.fields.album,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          if (tags && !stopped()) {
-            report("基本标签");
-            let metadata = best.fields;
-            try {
-              const enriched = await service.enrich(best, source);
-              metadata = enriched.candidate.fields;
-              if (enriched.notice) notes.push(message(enriched.notice));
-            } catch (e) {
-              notes.push(message(e));
-            }
-            for (const key of Object.keys(names)) {
-              const value = metadata[key]?.trim();
-              if (
-                key !== "lyrics" &&
-                key !== "comment" &&
-                value &&
-                value !== fields[key] &&
-                (!missing || !fields[key]?.trim())
-              )
-                changes.push({ key, value });
-            }
-          }
-          if (art) {
-            if (!best.image) notes.push(tr("此来源未提供封面"));
-            else if (
-              fields.album &&
-              artistKey(fields.album) !== artistKey(best.fields.album)
-            )
-              notes.push(tr("专辑不同，已跳过封面"));
-            else changes.push({ key: "cover", value: best.image });
-          }
-          if (lyrics && !stopped()) {
-            report("搜索歌词");
-            const value =
-              best.id && (await service.lyrics(best.id, source, best.context));
-            if (value?.trim()) changes.push({ key: "lyrics", value });
-            else notes.push(tr("未找到歌词"));
-          }
-        }
-      } catch (e) {
-        notes.push(message(e));
+        matches.set(source, best);
       }
+      return matches.get(source);
+    }
+
+    async function find(
+      category: Category,
+      lookup: (source: string) => Promise<string | undefined>,
+    ) {
+      const choice = sources[category];
+      const targets = choice === "全部来源" ? providers[category] : [choice];
+      const failures: string[] = [];
+      for (const source of targets) {
+        if (stopped()) return;
+        try {
+          const failure = await lookup(source);
+          if (!failure) return;
+          failures.push(tr(source) + " · " + tr(failure));
+        } catch (e) {
+          failures.push(tr(source) + " · " + message(e));
+        }
+      }
+      if (!stopped()) notes.push(tr(category) + " · " + failures.join(" / "));
+    }
+    for (const category of ["基本标签", "专辑封面", "内嵌歌词"] as const) {
+      if (!wanted[category]) continue;
+      await find(category, async (source) => {
+        let best = await match(source);
+        if (stopped()) return;
+        if (!best) return "未找到可靠匹配";
+        if (
+          category === "基本标签" ||
+          (category === "专辑封面" &&
+            !best.image &&
+            source === "网易云音乐" &&
+            !enrichedSources.has(source))
+        ) {
+          report(category);
+          enrichedSources.add(source);
+          try {
+            const enriched = await service.enrich(best, source);
+            best = enriched.candidate;
+            matches.set(source, best);
+            if (enriched.notice) notes.push(message(enriched.notice));
+          } catch (e) {
+            notes.push(tr(source) + " · " + message(e));
+          }
+          if (stopped()) return;
+        }
+        const before = changes.length;
+        if (category === "基本标签") {
+          for (const key of Object.keys(names)) {
+            const value = best.fields[key]?.trim();
+            if (
+              key !== "lyrics" &&
+              key !== "comment" &&
+              value &&
+              value !== fields[key] &&
+              (!missing || !fields[key]?.trim())
+            )
+              changes.push({ key, value, source });
+          }
+        } else if (category === "专辑封面") {
+          if (!best.image) return "此来源未提供封面";
+          if (
+            fields.album &&
+            artistKey(fields.album) !== artistKey(best.fields.album)
+          )
+            return "专辑不同，已跳过封面";
+          changes.push({ key: "cover", value: best.image, source });
+        } else {
+          report("搜索歌词");
+          const value =
+            best.id && (await service.lyrics(best.id, source, best.context));
+          if (stopped()) return;
+          if (!value?.trim()) return "未找到歌词";
+          changes.push({ key: "lyrics", value, source });
+        }
+        if (changes.length === before) return "无需更改";
+        const description = [
+          tr(source),
+          best.fields.title,
+          best.fields.artist,
+          best.fields.album,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        if (!result.matches.includes(description))
+          result.matches.push(description);
+      });
     }
     if (enabled.includes("艺术家图片")) {
       if (/\.(m4a|mp4)$/i.test(track.path))
@@ -148,8 +224,8 @@ export function createLookup(
             break;
           }
           report("搜索艺术家图片");
-          try {
-            const key = artistKey(name);
+          await find("艺术家图片", async (source) => {
+            const key = source + ":" + artistKey(name);
             if (!portraits.has(key)) {
               const images = await service.artistImages(name, source);
               portraits.set(
@@ -157,13 +233,17 @@ export function createLookup(
                 matchingPortraits(name, images, true)[0]?.image || "",
               );
             }
+            if (stopped()) return;
             const value = portraits.get(key);
             if (value)
-              changes.push({ key: "portrait", value, photo: { name, index } });
-            else notes.push(name + " · " + tr("未找到艺术家图片"));
-          } catch (e) {
-            notes.push(name + " · " + message(e));
-          }
+              changes.push({
+                key: "portrait",
+                source,
+                value,
+                photo: { name, index },
+              });
+            else return name + " · " + tr("未找到艺术家图片");
+          });
         }
     }
     if (!stopped() && !changes.length && !notes.length)
