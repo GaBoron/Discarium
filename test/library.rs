@@ -124,6 +124,16 @@ fn roundtrip() -> anyhow::Result<()> {
         assert_eq!(fs::read(&p)?, changed);
         assert_eq!(restored.stamp, tags::stamp(&p)?);
         assert!(!previous.exists());
+        let saved = journal.save(&p, &restored.stamp, |tmp| {
+            tags::edit(
+                tmp,
+                &tags::Fields::from([("artist".into(), "30年前，50年后".into())]),
+                None,
+            )
+        })?;
+        assert_eq!(saved.stamp, tags::stamp(&p)?);
+        assert_eq!(tags::read(&p, false)?.fields["artist"], "30年前，50年后");
+        assert_eq!(journal.status(None)?.pending, 0);
         assert_eq!(
             fs::read_dir(status.folder)?.count(),
             fs::read_dir(&songs)?.count()
