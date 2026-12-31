@@ -64,7 +64,7 @@ export type LyricsQualityProfile = {
 const BRACKETS = /[\[【(（].*?[\]】)）]/g;
 const NON_ALNUM = /[^\p{L}\p{N}]+/gu;
 const ARTIST_SPLIT =
-  /\s*(?:\/|、|,|，|;|；|&|＆|\+|×|\||\r?\n|\bfeat(?:\.|\b)|\bft(?:\.|\b)|\bwith\b)\s*/i;
+  /\s*(?:\/|、|;|；|&|＆|\+|×|\||\r?\n|\bfeat(?:\.|\b)|\bft(?:\.|\b)|\bwith\b)\s*/i;
 const VERSION_REGEX =
   /\bofficial\s*(?:video|audio|mv)\b|\blyrics?\s*video\b|\blive\b|现场版?|\bremix\b|\bremaster(?:ed)?\b|\bacoustic\b|\borganic\s*version\b|\bcover\b|\binstrumental\b|\binst\.?(?=\s|$|[\])）】])|\boff\s*vocal\b|\bkaraoke\b|纯?伴奏|和声伴奏|纯音乐|无人声|消音|翻唱|完整版|\bradio\s*edit\b|\bsped\s*up\b|\bslowed\b|\bdemo\b|\btv\s*(?:size|ver\.?)\b|\ba\s*cappella\b|\bacapella\b|清唱|\bunplugged\b|钢琴版|交响版|\bdj版?|\bpiano\s*ver(?:sion)?\b|\borchestral\b|加速版|慢放|变速|升调|降调|\breprise\b/gi;
 const ISRC_REGEX = /^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/;

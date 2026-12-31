@@ -226,11 +226,11 @@ export function artistPortraits(tracks: Track[]) {
   return portraits;
 }
 
-// Split display credits without changing the original tag or writing inferred separators.
+// Commas can be part of an artist name. Split display credits without changing the original tag or writing inferred separators.
 export function artistNames(value = "") {
   const names = new Map<string, string>();
   for (const part of value.split(
-    /(?:[\r\n\u0000、,，;；&＆|×／]|\s*\/\s*|\s+\+\s+|\b(?:feat|ft)\.?\s+|\s+with\s+)/i,
+    /(?:[\r\n\u0000、;；&＆|×／]|\s*\/\s*|\s+\+\s+|\b(?:feat|ft)\.?\s+|\s+with\s+)/i,
   )) {
     const name = part
       .replace(/[\u0000\u200b\u2060\ufeff]/g, "")

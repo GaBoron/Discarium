@@ -392,6 +392,10 @@ import {
 import { mergeEnrichedSelection } from "../ui/model.ts";
 
 test("matching engine handles multi-artist, version conflicts, ISRC and recording IDs", () => {
+  const artist = "30年前，50年后";
+  const credits = artist + "\nTyler, The Creator";
+  assert.deepEqual(splitArtists(credits), [artist, "Tyler, The Creator"]);
+  assert.equal(groupTracks([{ ...a, fields: { artist } }], "artist", "zh")[0].name, artist);
   assert.deepEqual(splitArtists("Alpha / Beta feat. Gamma & Alpha"), [
     "Alpha",
     "Beta",
