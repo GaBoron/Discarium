@@ -1,12 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import { message, text as tr } from "../shared/locale";
-import { mb } from "../model";
 import { Preference } from "../shared/parts";
 
 type Status = {
   folder: string;
-  bytes: number;
   pending: number;
 };
 
@@ -41,16 +39,7 @@ export function BackupPreference() {
         (error || status) && (
           <div className="feedback" role="status">
             {error && <div className="error">{error}</div>}
-            <div>{tr("写入校验成功后清理临时备份。")}</div>
             {status?.folder && <div>{status.folder}</div>}
-            {status && status.bytes > 0 && (
-              <div>
-                {tr("已登记备份")} ·{" "}
-                {status.bytes >= 2 ** 30
-                  ? (status.bytes / 2 ** 30).toFixed(2) + " GB"
-                  : mb(status.bytes)}
-              </div>
-            )}
             {status && status.pending > 0 && (
               <div className="error">
                 {tr("有未完成的事务，请检查磁盘连接并重新扫描。")}
