@@ -811,3 +811,19 @@ test("thumbnail cache evicts by both count and bytes and retries failures", asyn
     assert.equal(reads, count + 2);
   }
 });
+
+test("failed portrait reads try alternate songs and stop after the row leaves", async () => {
+  const calls = [];
+  const subscribe = createThumbnailCache(async (key) => {
+    calls.push(key);
+    if (key !== "second") throw Error("unavailable");
+    return new ArrayBuffer(20);
+  });
+  const image = await new Promise(resolve => subscribe("first", resolve, ["second", "album"]));
+  assert.equal(image.size, 20);
+  assert.deepEqual(calls, ["first", "second"]);
+  const cancel = subscribe("gone", () => assert.fail("stale row"), ["unused"]);
+  cancel();
+  await Promise.resolve();
+  assert.deepEqual(calls, ["first", "second", "gone"]);
+});

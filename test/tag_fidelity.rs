@@ -64,10 +64,10 @@ fn artist_photos_are_independent_of_cover_and_each_other() -> Result<()> {
         saved.artist_photos
     );
     assert_eq!(
-        tags::portraits::read(&file, &saved.stamp, 1, false)?,
+        tags::portraits::read(&file, &saved.stamp, 1, false, None)?,
         second.as_bytes()
     );
-    assert!(!tags::portraits::read(&file, &saved.stamp, 0, true)?.is_empty());
+    assert!(!tags::portraits::read(&file, &saved.stamp, 0, true, None)?.is_empty());
     let updated = tags::edit_with_photos(
         &file,
         &tags::Fields::new(),
@@ -81,10 +81,21 @@ fn artist_photos_are_independent_of_cover_and_each_other() -> Result<()> {
     assert_eq!(updated.fields["artist"], "甲\n乙");
     assert_eq!(updated.cover, cover);
     assert_eq!(
-        tags::portraits::read(&file, &updated.stamp, 0, false)?,
+        tags::portraits::read(&file, &updated.stamp, 0, false, None)?,
         first.as_bytes()
     );
-    assert!(tags::portraits::read(&file, &saved.stamp, 0, false).is_err());
+    assert!(tags::portraits::read(&file, &saved.stamp, 0, false, None).is_err());
+    let hint = |i: usize| Some(("甲\n乙".to_owned(), saved.artist_photos[i].clone()));
+    // The second singer moved to slot zero. The old first singer must never
+    // display that image, and full-resolution reads still require a fresh stamp.
+    assert_eq!(
+        tags::portraits::read(&file, &saved.stamp, 1, true, hint(1))?,
+        tags::thumbnail_from_data_url(&first)?
+    );
+    assert!(tags::portraits::read(&file, &saved.stamp, 0, true, hint(0)).is_err());
+    assert!(tags::portraits::read(&file, &saved.stamp, 1, false, hint(1)).is_err());
+    let other = Some(("其他".to_owned(), saved.artist_photos[1].clone()));
+    assert!(tags::portraits::read(&file, &saved.stamp, 1, true, other).is_err());
     Ok(())
 }
 
@@ -361,7 +372,7 @@ fn portrait_formats() -> Result<()> {
         assert_eq!(saved.cover, cover);
         assert_eq!(saved.artist_photos[0].kind, 7);
         assert_eq!(
-            tags::portraits::read(&path, &saved.stamp, 0, false)?,
+            tags::portraits::read(&path, &saved.stamp, 0, false, None)?,
             data.as_bytes()
         );
         let remove = PortraitEdit {

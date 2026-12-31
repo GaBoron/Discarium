@@ -1,4 +1,4 @@
-type Listener = (image: Blob) => void;
+type Listener = (image?: Blob) => void;
 
 export function createThumbnailCache(
   read: (key: string) => Promise<ArrayBuffer>,
@@ -26,7 +26,7 @@ export function createThumbnailCache(
       cache(key, image);
       listeners.get(key)?.forEach((notify) => notify(image));
     } catch {
-      // A scan may have evicted the file. Leave the placeholder and retry on remount.
+      listeners.get(key)?.forEach((notify) => notify());
     } finally {
       loading.delete(key);
       listeners.delete(key);
@@ -42,7 +42,7 @@ export function createThumbnailCache(
     }
   }
 
-  return (key: string, notify: Listener) => {
+  function subscribe(key: string, notify: Listener) {
     const hit = images.get(key);
     if (hit) {
       images.delete(key);
@@ -57,10 +57,27 @@ export function createThumbnailCache(
     pump();
     return () => {
       group.delete(notify);
-      if (!group.size) {
+      if (!group.size && listeners.get(key) === group) {
         queued.delete(key);
         listeners.delete(key);
       }
     };
+  }
+
+  // Keep alternate reads in the same bounded queue as normal thumbnails.
+  return (
+    key: string,
+    notify: (image: Blob) => void,
+    alternatives: string[] = [],
+  ) => {
+    let next = 0;
+    let cancel: (() => void) | undefined;
+    function receive(image?: Blob) {
+      if (image) notify(image);
+      else if (next < alternatives.length)
+        cancel = subscribe(alternatives[next++], receive);
+    }
+    cancel = subscribe(key, receive);
+    return () => cancel?.();
   };
 }

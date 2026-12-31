@@ -984,6 +984,20 @@ impl Library {
         })
     }
 
+    pub fn portrait_hint(
+        &self,
+        path: &Path,
+        stamp: &str,
+        index: usize,
+    ) -> Option<(String, tags::portraits::Portrait)> {
+        let entry = self
+            .entries
+            .get(path)
+            .filter(|entry| entry.stamp == stamp)?;
+        let artist = entry.fields.get("artist")?;
+        Some((artist.clone(), entry.artist_photos.get(index)?.clone()))
+    }
+
     pub fn validated_cover(&self, path: &Path) -> Option<String> {
         self.entries
             .get(path)

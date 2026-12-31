@@ -27,7 +27,7 @@ import {
   type OrderKey,
   type Track,
 } from "../model";
-import { LibraryCover } from "./LibraryCover";
+import { GroupCover, LibraryCover } from "./LibraryCover";
 import { ROW_HEIGHT, trackWindow } from "./trackWindow";
 export function Sidebar({
   hidden,
@@ -296,12 +296,7 @@ export function Sidebar({
             }}
           >
             <ChevronLeft />
-            {currentGroup?.portrait && (
-              <LibraryCover
-                track={currentGroup.portrait.track}
-                portrait={currentGroup.portrait.index}
-              />
-            )}
+            {currentGroup?.portrait && <GroupCover group={currentGroup} />}
             <b>{detail.label}</b>
           </button>
         ) : overview && !kind ? (
@@ -425,10 +420,7 @@ export function Sidebar({
             >
               {"tracks" in t ? (
                 <>
-                  <LibraryCover
-                    track={t.portrait?.track ?? t.cover}
-                    portrait={t.portrait?.index}
-                  />
+                  <GroupCover group={t} />
                   <span className="grow">
                     <b>{groupLabel(t)}</b>
                     <small>

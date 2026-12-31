@@ -94,6 +94,29 @@ test("portrait queries use complete credits even with legacy picture description
   assert.deepEqual(queries, [name]);
 });
 
+test("portrait lists prefer complete names and preserve safe alternatives across tracks", () => {
+  const name = "30年前，50年后";
+  const legacy = {
+    ...track,
+    fields: { artist: name },
+    artistPhotos: [{ description: "30年前" }],
+  };
+  const exact = {
+    ...legacy,
+    path: "other.flac",
+    artistPhotos: [{ description: name }],
+  };
+  const [group] = groupTracks([legacy, exact], "artist", "zh");
+  assert.equal(group.portrait.track, exact);
+  assert.equal(group.portrait.alternatives[0].track, legacy);
+  assert.equal(groupTracks([legacy], "artist", "zh")[0].portrait.index, 0);
+  const ambiguous = {
+    ...legacy,
+    fields: { artist: name + " / 30年前，另一位" },
+  };
+  assert.equal(artistPortraits([ambiguous]).size, 0);
+});
+
 test("artist lookup suppresses fan pages and unrelated recommendations", () => {
   const exact = { name: "华晨宇", image: "a" };
   const other = [

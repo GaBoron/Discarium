@@ -116,12 +116,17 @@ async fn artist_photo(
 ) -> Result<tauri::ipc::Response, String> {
     let shared = state.inner().clone();
     work(move || {
-        shared
-            .lock()
-            .map_err(|_| anyhow::anyhow!("曲库忙"))?
-            .check(&path)?;
+        let hint = {
+            let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+            library.check(&path)?;
+            if small {
+                library.portrait_hint(&path, &stamp, index)
+            } else {
+                None
+            }
+        };
         Ok(tauri::ipc::Response::new(tags::portraits::read(
-            &path, &stamp, index, small,
+            &path, &stamp, index, small, hint,
         )?))
     })
     .await

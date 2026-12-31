@@ -203,8 +203,9 @@ export function filter(tracks: Track[], query: string, kind: number) {
   });
 }
 
+type PortraitRef = { track: Track; index: number };
 export type LibraryGroup = {
-  portrait?: { track: Track; index: number };
+  portrait?: PortraitRef & { alternatives: PortraitRef[] };
   id: string;
   name: string;
   artist: string;
@@ -279,20 +280,36 @@ export function portraitIndex(
 }
 
 export function artistPortraits(tracks: Track[]) {
-  const portraits = new Map<string, NonNullable<LibraryGroup["portrait"]>>();
+  const candidates = new Map<string, (PortraitRef & { priority: number })[]>();
   for (const track of tracks) {
     if (!track.artistPhotos?.length) continue;
     const artists = artistNames(track.fields.artist);
-    for (const name of artists) {
+    track.artistPhotos.forEach((photo, index) => {
+      const description = artistKey(photo.description);
+      const name = description
+        ? portraitCredit(artists, photo.description)
+        : artists.length === 1
+          ? artists[0]
+          : undefined;
+      if (!name) return;
       const key = artistKey(name);
-      const index = portraitIndex(track, name, artists.length);
-      if (
-        index >= 0 &&
-        (!portraits.has(key) ||
-          artistKey(track.artistPhotos[index].description))
-      )
-        portraits.set(key, { track, index });
-    }
+      const priority = description === key ? 0 : description ? 1 : 2;
+      const list = candidates.get(key) ?? [];
+      list.push({ track, index, priority });
+      candidates.set(key, list);
+    });
+  }
+  // Inferred matches are display-only. Batch replacement still requires
+  // portraitIndex to identify a writable slot on the specific track.
+  const portraits = new Map<string, NonNullable<LibraryGroup["portrait"]>>();
+  for (const [key, list] of candidates) {
+    list.sort((a, b) => a.priority - b.priority);
+    const [first, ...alternatives] = list;
+    portraits.set(key, {
+      track: first.track,
+      index: first.index,
+      alternatives,
+    });
   }
   return portraits;
 }

@@ -164,7 +164,8 @@ export function ArtistPictures({
   const selected = portraitQuery(artists, entry?.description, artist);
   const src = edit?.data ?? (original?.index === index ? original.data : "");
   const readFailed = useEffectEvent((error: unknown) => {
-    if (String(error) === "文件已变化") stale();
+    if (String(error) === "文件已变化" || String(error) === "读取时文件已变化")
+      stale();
     else report(message(error));
   });
   useEffect(() => {

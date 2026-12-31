@@ -57,12 +57,39 @@ pub(super) fn descriptions(tags: &[&Tag]) -> Vec<Portrait> {
         .collect()
 }
 
-pub fn read(path: &Path, expected: &str, index: usize, small: bool) -> Result<Vec<u8>> {
-    ensure!(stamp(path)? == expected, "文件已变化");
+pub fn read(
+    path: &Path,
+    expected: &str,
+    index: usize,
+    small: bool,
+    hint: Option<(String, Portrait)>,
+) -> Result<Vec<u8>> {
+    let current = stamp(path)?;
+    let stale = current != expected;
+    ensure!(!stale || (small && hint.is_some()), "文件已变化");
     let file = lofty::read_from_path(path)?;
-    ensure!(stamp(path)? == expected, "文件已变化");
-    let pics = source(&ordered(&file));
-    let bytes = pics.get(index).context("没有艺术家图片")?.data();
+    ensure!(stamp(path)? == current, "读取时文件已变化");
+    let tags = ordered(&file);
+    let pics = source(&tags);
+    // A stale index can point at a different singer. Only a display thumbnail
+    // may follow a unique picture with the same credit, kind and description.
+    let picture = if stale {
+        let (artist, photo) = hint.context("文件已变化")?;
+        ensure!(
+            fields(&tags, true).get("artist") == Some(&artist),
+            "文件已变化"
+        );
+        let mut matches = pics.iter().filter(|p| {
+            p.pic_type().as_u8() == photo.kind
+                && p.description().unwrap_or_default() == photo.description
+        });
+        let found = matches.next().context("没有艺术家图片")?;
+        ensure!(matches.next().is_none(), "艺术家图片已变化");
+        found
+    } else {
+        pics.get(index).context("没有艺术家图片")?
+    };
+    let bytes = picture.data();
     if small {
         thumbnail_bytes(bytes)
     } else {
