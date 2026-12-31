@@ -649,14 +649,6 @@ form input:focus {
   align-content: start;
   gap: 10px;
 }
-.image-source .picker > button {
-  min-width: 144px;
-  height: 36px;
-}
-.image-source .menu button {
-  min-height: 30px;
-  padding-block: 5px;
-}
 .counter .group-back .art {
   width: 26px;
   border-radius: 50%;

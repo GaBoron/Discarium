@@ -3,6 +3,8 @@ import test from "node:test";
 import { registerHooks } from "node:module";
 import {
   artistPortraits,
+  artistNames,
+  portraitQuery,
   groupTracks,
   matchingPortraits,
 } from "../ui/model.ts";
@@ -60,6 +62,38 @@ test("filtered artist groups share portraits across width, spacing and invisible
     b,
   );
 });
+test("portrait queries use complete credits even with legacy picture descriptions", async () => {
+  const name = "30年前，50年后";
+  const artists = artistNames(name);
+  assert.equal(portraitQuery(artists, "30年前"), name);
+  assert.equal(portraitQuery(artists, "50年后"), name);
+  assert.equal(portraitQuery(["Other", ...artists], "30年前"), name);
+  assert.equal(portraitQuery(["Other", ...artists], "", name), name);
+  assert.equal(portraitQuery([], "Guest"), "Guest");
+  assert.equal(portraitQuery([name, "30年前"], "30年前"), "30年前");
+  assert.equal(portraitQuery(["Other", name], "", "Other"), "Other");
+  const queries = [];
+  const find = createLookup(
+    defaults,
+    ["艺术家图片"],
+    false,
+    () => false,
+    noop,
+    {
+      artistImages: async (query) => {
+        queries.push(query);
+        return [{ name, image: "photo" }];
+      },
+    },
+  );
+  await find({
+    ...track,
+    fields: { artist: name },
+    artistPhotos: [{ description: "30年前" }],
+  });
+  assert.deepEqual(queries, [name]);
+});
+
 test("artist lookup suppresses fan pages and unrelated recommendations", () => {
   const exact = { name: "华晨宇", image: "a" };
   const other = [

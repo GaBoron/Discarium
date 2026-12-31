@@ -439,13 +439,9 @@ export function Lookup({
                 transition={{ duration: 0.14 }}
               >
                 {!results || (pending > 0 && !results.length) ? (
-                  <p>
-                    {pending
-                      ? tr("正在搜索…")
-                      : tr(
-                          "输入歌名、歌手或专辑名。点击搜索后向所选平台发送关键词，全部来源会同时查询所有列出的平台。",
-                        )}
-                  </p>
+                  pending ? (
+                    <p>{tr("正在搜索…")}</p>
+                  ) : null
                 ) : !results.length ? (
                   <p>{tr("未找到匹配曲目，请更换关键词或平台")}</p>
                 ) : (

@@ -108,8 +108,6 @@ const english: Record<string, string> = {
   未命名: "Untitled",
   来源: "Source",
   "正在加载…": "Loading…",
-  "仅向所选来源发送搜索词。选择图片后，可在保存前预览。":
-    "Only the selected source receives your query. Choose an image to preview before saving.",
   "主要艺术家／独奏者": "Lead artist / soloist",
   "艺术家／表演者": "Artist / performer",
   "乐队／管弦乐团": "Band / orchestra",
@@ -144,8 +142,6 @@ const english: Record<string, string> = {
   待搜索歌曲: "Search queue",
   "全部来源会按列表顺序尝试，找到可用结果后停止。":
     "All sources are tried in order until a usable result is found.",
-  "只向所选平台发送搜索词。确认写入前不会修改文件。":
-    "Only selected services receive search terms. Review changes before saving.",
   批量搜索: "Batch search",
   仅补全缺失: "Fill missing only",
   覆盖已有: "Replace existing",
@@ -235,7 +231,6 @@ const english: Record<string, string> = {
     "Temporary backups are removed after verification.",
   选择: "Choose",
   恢复默认: "Reset",
-  已登记备份: "Registered backups",
   "有未完成的事务，请检查磁盘连接并重新扫描。":
     "Pending operations. Check connected drives and rescan.",
   选择父目录: "Choose parent folder",
@@ -290,8 +285,6 @@ const english: Record<string, string> = {
   匹配平台: "Source",
   搜索: "Search",
   "正在搜索…": "Searching…",
-  "输入歌名、歌手或专辑名。点击搜索后向所选平台发送关键词，全部来源会同时查询所有列出的平台。":
-    "Search by title, artist or album. Search sends your keywords to the selected source. All sources queries every listed service.",
   "未找到匹配曲目，请更换关键词或平台":
     "No matches. Try other keywords or a different source.",
   返回: "Back",

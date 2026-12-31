@@ -162,7 +162,6 @@ function SearchOptions({
           </div>
         );
       })}
-      <p>{tr("只向所选平台发送搜索词。确认写入前不会修改文件。")}</p>
       {enabled.some((c) => sources[c] === "全部来源") && (
         <p>{tr("全部来源会按列表顺序尝试，找到可用结果后停止。")}</p>
       )}

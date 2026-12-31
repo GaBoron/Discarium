@@ -192,6 +192,33 @@ export function matchingPortraits(
   return rows.filter((row) => artistKey(row.name).startsWith(key)).slice(0, 6);
 }
 
+// Earlier versions saved parts of comma-containing names as picture descriptions.
+// Only expand a fragment when it identifies a single credit unambiguously.
+export function portraitCredit(artists: string[], description: string) {
+  const key = artistKey(description);
+  if (!key) return;
+  const exact = artists.find((name) => artistKey(name) === key);
+  if (exact) return exact;
+  const matches = artists.filter((name) =>
+    artistKey(name)
+      .split(",")
+      .some((part) => part.trim() === key),
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export function portraitQuery(
+  artists: string[],
+  description = "",
+  selected = "",
+) {
+  if (!artists.length) return description.trim();
+  return (
+    portraitCredit(artists, description) ??
+    (artists.includes(selected) ? selected : artists[0])
+  );
+}
+
 export function portraitIndex(
   track: Track,
   name: string,

@@ -4,6 +4,8 @@ import { Download, ImagePlus, Search, Trash2, Undo2 } from "lucide-react";
 import { api } from "../api";
 import {
   artistNames,
+  portraitCredit,
+  portraitQuery,
   matchingPortraits,
   type Track,
   type PhotoEdit,
@@ -73,10 +75,20 @@ function ArtistSearch({
         <input
           autoFocus
           value={query}
+          aria-label={tr("艺术家名称")}
           placeholder={tr("艺术家名称")}
           disabled={busy}
           onChange={(e) => {
             setQuery(e.target.value);
+            setRows([]);
+            setNotice("");
+          }}
+        />
+        <ImageSource
+          disabled={busy}
+          source={source}
+          change={(s) => {
+            setSource(s);
             setRows([]);
             setNotice("");
           }}
@@ -86,21 +98,9 @@ function ArtistSearch({
           {tr("搜索")}
         </button>
       </form>
-      <ImageSource
-        disabled={busy}
-        source={source}
-        change={(s) => {
-          setSource(s);
-          setRows([]);
-          setNotice("");
-        }}
-      />
-      <p>
-        {busy
-          ? tr("正在加载…")
-          : notice ||
-            tr("仅向所选来源发送搜索词。选择图片后，可在保存前预览。")}
-      </p>
+      {(busy || notice) && (
+        <p role="status">{busy ? tr("正在加载…") : notice}</p>
+      )}
       <div className="scroll artist-grid">
         {rows.map((row) => (
           <button
@@ -150,10 +150,16 @@ export function ArtistPictures({
       ? edits.find((e) => e.index === index)
       : added[index - photos.length];
   const options = entries.map(
-    (p, i) => i + 1 + " · " + (p.description || labels[kinds.indexOf(p.kind)]),
+    (p, i) =>
+      i +
+      1 +
+      " · " +
+      (portraitCredit(artists, p.description) ||
+        p.description ||
+        labels[kinds.indexOf(p.kind)]),
   );
   options.push(tr("添加图片"));
-  const selected = entry?.description || artist;
+  const selected = portraitQuery(artists, entry?.description, artist);
   const src = edit?.data ?? (original?.index === index ? original.data : "");
   useEffect(() => {
     if (index >= photos.length || edit) return;
@@ -178,7 +184,7 @@ export function ArtistPictures({
       const replacement = {
         index: index < photos.length ? index : null,
         kind: entry?.kind ?? kind,
-        description: entry?.description ?? artist,
+        description: entry?.description ?? selected,
         data,
       };
       if (edit) next.splice(edits.indexOf(edit), 0, replacement);
@@ -237,7 +243,7 @@ export function ArtistPictures({
               <Picker
                 label={tr("艺术家名称")}
                 options={artists}
-                value={artist}
+                value={selected}
                 onChange={setArtist}
               />
             )}
