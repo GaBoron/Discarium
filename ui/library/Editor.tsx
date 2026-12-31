@@ -23,7 +23,13 @@ import {
   mb,
   type Track,
 } from "../model";
-import { ActionBar, TransitionItem, Cover, FieldsForm } from "../shared/parts";
+import {
+  ActionBar,
+  TransitionItem,
+  Cover,
+  FieldsForm,
+  Tabs,
+} from "../shared/parts";
 export function Editor({
   draft,
   update,
@@ -120,18 +126,11 @@ export function Editor({
             </AnimatePresence>
           </div>
         </div>
-        <nav>
-          {[tr("基本标签"), tr("内嵌歌词"), tr("封面")].map((v, i) => (
-            <button
-              key={i}
-              aria-pressed={tab === i}
-              onClick={() => switchTo(i)}
-            >
-              {v}
-              {i === tab && <motion.i layoutId="underline" />}
-            </button>
-          ))}
-        </nav>
+        <Tabs
+          labels={[tr("基本标签"), tr("内嵌歌词"), tr("封面")]}
+          active={tab}
+          onChange={switchTo}
+        />
         <div className="column tab-viewport">
           <AnimatePresence initial={false} mode="popLayout" custom={direction}>
             <motion.div

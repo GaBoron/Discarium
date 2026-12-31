@@ -233,6 +233,14 @@ article > header b {
   background: #d93546;
   color: white;
 }
+aside nav {
+  margin: 0 16px 8px;
+  gap: 12px;
+}
+aside nav button {
+  flex: 1;
+  padding: 8px 0;
+}
 .search {
   position: relative;
   padding: 4px 16px 6px;
@@ -907,6 +915,20 @@ body:has(> .cover-flight) .sleeve {
 .counter .order {
   margin-left: auto;
   gap: 0;
+  flex-shrink: 0;
+}
+.counter .group-back {
+  margin-left: 0;
+  padding: 4px 0;
+  gap: 2px;
+}
+.counter > small,
+.counter > button:not(.group-back) {
+  flex-shrink: 0;
+}
+.row > svg {
+  color: var(--grey);
+  width: 16px;
 }
 .counter .order > button {
   padding: 4px;

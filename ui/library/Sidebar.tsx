@@ -8,14 +8,18 @@ import {
   RefreshCw,
   X,
   Check,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { motion, AnimatePresence, animate, useMotionValue } from "motion/react";
 import { Picker } from "../shared/Picker";
-import { spring } from "../shared/parts";
+import { spring, Tabs } from "../shared/parts";
 import {
   title,
   duration,
   filter,
+  groupTracks,
+  type LibraryGroup,
   orderKeys,
   sortTracks,
   type OrderKey,
@@ -41,6 +45,10 @@ export function Sidebar({
   batch: (tracks: Track[]) => void;
 }) {
   const [q, query] = useState("");
+  const [tab, setTab] = useState(0);
+  const [detail, setDetail] = useState<{ id: string; label: string }>();
+  const overview = tab !== 0 && !detail;
+  const returnTop = useRef(0);
   const [kind, setKind] = useState(0);
   const [menu, toggle] = useState(false);
   const [multi, select] = useState(false);
@@ -63,25 +71,45 @@ export function Sidebar({
     tr("大小"),
   ];
   const locale = document.documentElement.lang;
-  const sorted = useMemo(
-    () => sortTracks(tracks, order, reverse, locale),
-    [tracks, order, reverse, locale],
+  const by = tab === 1 ? "artist" : "album";
+  const groupLabel = (group: LibraryGroup) =>
+    group.name || tr(by === "artist" ? "未知歌手" : "未知专辑");
+  const groups = useMemo(
+    () => (tab ? groupTracks(filter(tracks, q, kind), by, locale) : []),
+    [tracks, q, kind, tab, by, locale],
   );
-  const results = useMemo(() => filter(sorted, q, kind), [sorted, q, kind]);
+  const sorted = useMemo(() => {
+    if (tab) return [];
+    return sortTracks(tracks, order, reverse, locale);
+  }, [tracks, order, reverse, locale, tab]);
+  const results = useMemo(() => {
+    if (!tab) return filter(sorted, q, kind);
+    if (!detail) return [];
+    const group = groups.find((g) => g.id === detail.id);
+    return group ? sortTracks(group.tracks, order, reverse, locale) : [];
+  }, [sorted, tab, groups, detail, q, kind, order, reverse, locale]);
+  const rows = overview ? groups : results;
   // Render the first window immediately when the controls reset scroll position.
-  const controlsKey = JSON.stringify([q, kind, order, reverse]);
+  const controlsKey = JSON.stringify([
+    tab,
+    detail?.id,
+    q,
+    kind,
+    order,
+    reverse,
+  ]);
   const previousControls = useRef(controlsKey);
   const { start, end, before, after } = trackWindow(
-    results.length,
-    previousControls.current === controlsKey ? top : 0,
+    rows.length,
+    previousControls.current === controlsKey ? top : returnTop.current,
     height,
   );
-  const visible = results.slice(start, end);
-  const previousResults = useRef<Track[]>([]);
-  const changed = previousResults.current !== results;
+  const visible = rows.slice(start, end);
+  const previousResults = useRef<typeof rows>([]);
+  const changed = previousResults.current !== rows;
   useLayoutEffect(() => {
-    previousResults.current = results;
-  }, [results]);
+    previousResults.current = rows;
+  }, [rows]);
   const activeIndex = useMemo(
     () =>
       !multi && current
@@ -101,8 +129,9 @@ export function Sidebar({
   const prevActiveIndex = useRef(-1);
   useLayoutEffect(() => {
     previousControls.current = controlsKey;
-    setTop(0);
-    list.current?.scrollTo(0, 0);
+    setTop(returnTop.current);
+    list.current?.scrollTo(0, returnTop.current);
+    returnTop.current = 0;
   }, [controlsKey]);
   useLayoutEffect(() => {
     const prev = prevActiveIndex.current;
@@ -154,6 +183,7 @@ export function Sidebar({
         </button>
         <button
           aria-label={tr("批量编辑")}
+          disabled={overview}
           aria-pressed={multi}
           onClick={() => {
             select(!multi);
@@ -163,6 +193,16 @@ export function Sidebar({
           <ListChecks />
         </button>
       </header>
+      <Tabs
+        labels={[tr("歌曲"), tr("歌手"), tr("专辑")]}
+        active={tab}
+        disabled={multi}
+        onChange={(index) => {
+          setTab(index);
+          setDetail(undefined);
+          toggle(false);
+        }}
+      />
       <div className="line search">
         <label>
           <Search />
@@ -220,10 +260,28 @@ export function Sidebar({
         </AnimatePresence>
       </div>
       <div className="counter">
-        {labels[kind]}
-        <small>{results.length}</small>
+        {detail ? (
+          <button
+            className="group-back"
+            disabled={multi}
+            title={tr("返回") + " · " + detail.label}
+            onClick={() => {
+              const index = groups.findIndex((g) => g.id === detail.id);
+              returnTop.current = Math.max(0, index * ROW_HEIGHT - height / 2);
+              setDetail(undefined);
+            }}
+          >
+            <ChevronLeft />
+            <b>{detail.label}</b>
+          </button>
+        ) : overview && !kind ? (
+          tr(tab === 1 ? "歌手列表" : "专辑列表")
+        ) : (
+          labels[kind]
+        )}
+        <small>{rows.length}</small>
         <AnimatePresence mode="popLayout" initial={false}>
-          {!multi && (
+          {!multi && !overview && (
             <motion.div
               key="order"
               className="line order"
@@ -300,7 +358,7 @@ export function Sidebar({
             <motion.button
               layout="position"
               layoutDependency={start + i}
-              key={t.path}
+              key={"tracks" in t ? t.id : t.path}
               initial={changed ? { opacity: 0, x: -14 } : false}
               animate={{ opacity: 1, x: 0 }}
               exit="leave"
@@ -315,9 +373,17 @@ export function Sidebar({
               }}
               className="row"
               aria-pressed={
-                multi ? marked.has(t.path) : current?.path === t.path
+                "tracks" in t
+                  ? undefined
+                  : multi
+                    ? marked.has(t.path)
+                    : current?.path === t.path
               }
               onClick={(event) => {
+                if ("tracks" in t) {
+                  setDetail({ id: t.id, label: groupLabel(t) });
+                  return;
+                }
                 if (!multi) return open(t, event.currentTarget);
                 mark(
                   marked.has(t.path)
@@ -326,27 +392,45 @@ export function Sidebar({
                 );
               }}
             >
-              <span
-                aria-hidden="true"
-                className={"check " + (marked.has(t.path) ? "checked" : "")}
-              >
-                <Check />
-              </span>
-              <LibraryCover key={t.thumbKey} track={t} />
-              <span className="grow">
-                <b>{title(t)}</b>
-                <small>
-                  {t.fields.artist || tr("未知歌手")}
-                  {t.fields.album && " · " + t.fields.album}
-                </small>
-              </span>
-              <small>{duration(t.seconds)}</small>
+              {"tracks" in t ? (
+                <>
+                  <LibraryCover key={t.cover.thumbKey} track={t.cover} />
+                  <span className="grow">
+                    <b>{groupLabel(t)}</b>
+                    <small>
+                      {t.artist && t.artist + " · "}
+                      {t.tracks.length === 1
+                        ? tr("1 首")
+                        : t.tracks.length + tr(" 首")}
+                    </small>
+                  </span>
+                  <ChevronRight />
+                </>
+              ) : (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className={"check " + (marked.has(t.path) ? "checked" : "")}
+                  >
+                    <Check />
+                  </span>
+                  <LibraryCover key={t.thumbKey} track={t} />
+                  <span className="grow">
+                    <b>{title(t)}</b>
+                    <small>
+                      {t.fields.artist || tr("未知歌手")}
+                      {t.fields.album && " · " + t.fields.album}
+                    </small>
+                  </span>
+                  <small>{duration(t.seconds)}</small>
+                </>
+              )}
             </motion.button>
           ))}
         </AnimatePresence>
         <div aria-hidden style={{ height: after }} />
         <AnimatePresence>
-          {!results.length && (
+          {!rows.length && (
             <motion.p
               initial={{ x: -14, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}

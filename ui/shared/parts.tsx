@@ -3,6 +3,7 @@ import { motion } from "motion/react";
 import { X, Disc3 } from "lucide-react";
 import {
   useLayoutEffect,
+  useId,
   useRef,
   useState,
   type Ref,
@@ -13,6 +14,35 @@ export const spring = {
   duration: 0.26,
   ease: [0.2, 0.76, 0.24, 1],
 } as const;
+
+export function Tabs({
+  labels,
+  active,
+  onChange,
+  disabled,
+}: {
+  labels: string[];
+  active: number;
+  onChange: (index: number) => void;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <nav>
+      {labels.map((label, i) => (
+        <button
+          key={i}
+          disabled={disabled}
+          aria-pressed={active === i}
+          onClick={() => onChange(i)}
+        >
+          {label}
+          {active === i && <motion.i layoutId={id} />}
+        </button>
+      ))}
+    </nav>
+  );
+}
 // Keep the contents mounted so closing a panel preserves its controls.
 export function ExpandablePanel({
   open,

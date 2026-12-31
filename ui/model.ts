@@ -155,6 +155,48 @@ export function filter(tracks: Track[], query: string, kind: number) {
   });
 }
 
+export type LibraryGroup = {
+  id: string;
+  name: string;
+  artist: string;
+  cover: Track;
+  tracks: Track[];
+};
+
+export function groupTracks(
+  tracks: Track[],
+  by: "artist" | "album",
+  locale: string,
+) {
+  const groups = new Map<string, LibraryGroup>();
+  for (const track of tracks) {
+    const fields = track.fields;
+    const name = fields[by]?.trim() || "";
+    const artist =
+      by === "album" && name
+        ? fields.albumArtist?.trim() || fields.artist?.trim() || ""
+        : "";
+    const id = JSON.stringify([by, name.toLowerCase(), artist.toLowerCase()]);
+    const group = groups.get(id);
+    if (!group) {
+      groups.set(id, { id, name, artist, cover: track, tracks: [track] });
+    } else {
+      group.tracks.push(track);
+      if (!group.cover.thumbKey && track.thumbKey) group.cover = track;
+    }
+  }
+  const { compare } = new Intl.Collator(locale, {
+    numeric: true,
+    sensitivity: "base",
+  });
+  return [...groups.values()].sort(
+    (a, b) =>
+      Number(!a.name) - Number(!b.name) ||
+      compare(a.name, b.name) ||
+      compare(a.artist, b.artist),
+  );
+}
+
 export const orderKeys = [
   "title",
   "artist",

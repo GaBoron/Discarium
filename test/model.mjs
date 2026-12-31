@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { filter, diff, title } from "../ui/model.ts";
+import { filter, diff, title, groupTracks } from "../ui/model.ts";
 
 const a = {
   path: "D:\\音乐\\Ocean.flac",
@@ -21,6 +21,26 @@ test("local search intersects terms across tags and filenames", () => {
   assert.deepEqual(filter([a, b], "", 1), [b]);
   assert.deepEqual(filter([a, b], "", 2), [b]);
   assert.deepEqual(filter([a, b], "", 3), [a]);
+});
+
+test("artist lists combine spelling variants and put untagged songs last", () => {
+  const artist = (name) => ({ ...a, fields: { artist: name } });
+  const first = artist(" Band 2 ");
+  const second = { ...artist("band 2"), thumbKey: "art" };
+  const groups = groupTracks([b, artist(" "), artist("Band 10"), first, second], "artist", "en");
+  assert.deepEqual(groups.map((g) => g.name), ["Band 2", "Band 10", "乙", ""]);
+  assert.deepEqual(groups[0].tracks, [first, second]);
+  assert.equal(groups[0].cover, second);
+});
+
+test("album lists keep guest tracks together and distinguish namesakes", () => {
+  const guest = { ...b, fields: { artist: "乙", albumArtist: "甲", album: "Tide" } };
+  const other = { ...b, fields: { artist: "乙", album: "Tide" } };
+  const groups = groupTracks([a, guest, other, b], "album", "zh-CN");
+  assert.equal(groups.length, 3);
+  assert.deepEqual(groups.find((g) => g.artist === "甲").tracks, [a, guest]);
+  assert.deepEqual(groups.find((g) => g.artist === "乙").tracks, [other]);
+  assert.deepEqual(groups.at(-1).tracks, [b]);
 });
 
 test("display fallback never becomes a tag without an edit", () => {
