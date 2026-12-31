@@ -539,6 +539,40 @@ nav i {
   width: 100%;
   border-radius: 4px;
 }
+nav.segmented {
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--field);
+  gap: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+}
+.segmented button {
+  isolation: isolate;
+  border-radius: 8px;
+  padding: 5px 12px;
+  min-height: 29px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--label);
+}
+.segmented button[aria-pressed="true"] {
+  color: var(--ink);
+}
+.segmented i {
+  inset: 0;
+  height: auto;
+  border-radius: inherit;
+  background: var(--surface);
+  box-shadow: 0 1px 4px #0002;
+  z-index: -1;
+}
+[data-theme="dark"] .segmented i {
+  background: var(--active);
+}
 .panel {
   padding: 22px var(--pad) 30px;
 }

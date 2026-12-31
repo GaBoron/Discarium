@@ -20,18 +20,28 @@ export function Tabs({
   active,
   onChange,
   disabled,
+  segmented,
+  tips,
 }: {
   labels: string[];
   active: number;
   onChange: (index: number) => void;
   disabled?: boolean;
+  segmented?: string;
+  tips?: string[];
 }) {
   const id = useId();
   return (
-    <nav>
+    <nav
+      className={segmented ? "segmented" : undefined}
+      role={segmented ? "group" : undefined}
+      aria-label={segmented}
+    >
       {labels.map((label, i) => (
         <button
           key={i}
+          data-tip={tips?.[i] || undefined}
+          aria-description={tips?.[i] || undefined}
           disabled={disabled}
           aria-pressed={active === i}
           onClick={() => onChange(i)}

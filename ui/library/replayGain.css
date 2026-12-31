@@ -1,67 +1,143 @@
 .batch-actions .gain-action {
   grid-column: 1 / -1;
 }
-.gain {
-  overflow-wrap: anywhere;
+.sheet.confirm:has(.gain) {
+  width: min(494px, 94vw);
+  max-height: calc(100vh - 48px);
+}
+.sheet.confirm:has(.gain) header {
+  padding: 16px 0 12px;
+}
+.sheet.confirm .gain {
+  flex: 0 1 auto;
+  padding: 0 4px;
+  margin-inline: -4px;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-.gain fieldset {
-  border: none;
-  padding: 0;
-  margin: 0;
+.gain-track {
+  gap: 13px;
+  padding-block: 10px;
 }
-.gain label {
-  margin-top: 16px;
-  font-weight: 500;
+.gain-track .grow > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.gain input[type="number"] {
+.gain-track .grow div {
+  margin-top: 4px;
+  color: var(--grey);
+  font-size: 13px;
+}
+.gain-track .info,
+.gain-track strong {
+  flex: none;
+}
+.gain > .gain-track {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.gain > .gain-track .art {
+  width: 58px;
+  height: 58px;
+}
+.gain > .gain-track b {
+  font-size: 16px;
+}
+.gain .preference {
+  margin: 18px 0;
+}
+.gain .preference:has(.gain-range) {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.gain .segmented {
+  min-width: 192px;
+}
+:lang(en) .gain .segmented {
+  min-width: 260px;
+}
+.gain-value {
+  border-radius: 9px;
+  padding: 7px 10px;
   background: var(--field);
-  padding: 8px;
-  width: 86px;
-  border-radius: 8px;
-}
-.gain input:focus-visible {
-  outline: 2px solid var(--blue);
-}
-.gain input[type="checkbox"] {
-  accent-color: var(--blue);
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-.gain p,
-.gain span {
   color: var(--label);
   font-size: 13px;
-  margin: 6px 0 14px;
 }
+.gain-value input {
+  width: 46px;
+  text-align: right;
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 15px;
+  padding: 0;
+}
+.gain-value input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.gain-value:focus-within,
+.gain-range:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.gain-range {
+  display: block;
+  appearance: none;
+  margin: 18px 0 6px;
+  width: 100%;
+  height: 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  padding: 0;
+}
+.gain-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 1px 4px #0003;
+}
+
 .gain .gain-error {
   color: var(--danger);
 }
-.gain section {
+.gain section + section,
+.gain-list {
   border-top: 1px solid var(--line);
-  padding-bottom: 18px;
 }
-.gain h3 span {
-  margin-left: 8px;
-  white-space: nowrap;
+.gain section {
+  padding: 5px 0 14px;
 }
 .gain table {
   table-layout: fixed;
   width: 100%;
+  border-spacing: 0;
 }
 .gain th,
 .gain td {
-  padding: 4px;
+  padding: 6px 8px;
   text-align: right;
 }
 .gain th {
   font-weight: 500;
   color: var(--label);
+  font-size: 13px;
+}
+.gain thead {
+  background: var(--soft);
 }
 .gain th:first-child {
   text-align: left;
 }
 .gain td:last-child {
-  color: var(--blue);
+  font-weight: 600;
+}
+.gain-pages {
+  justify-content: center;
+}
+.gain-cancel {
+  margin-right: auto;
 }

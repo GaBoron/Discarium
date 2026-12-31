@@ -1,6 +1,14 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useMemo, useState } from "react";
 import { api } from "../api";
+import {
+  GainTrack,
+  GainOptions,
+  LoudnessControl,
+  minTarget,
+  maxTarget,
+  reference,
+} from "./GainControls";
 import { title, type Fields, type Track } from "../model";
 import { text as tr, message } from "../shared/locale";
 import { Sheet, TransitionItem } from "../shared/parts";
@@ -48,7 +56,7 @@ export function ReplayGain({
   close: () => void;
   apply: (updated: Track[], bytes?: number) => void;
 }) {
-  const [target, setTarget] = useState("-18");
+  const [target, setTarget] = useState(String(reference));
   const [album, setAlbum] = useState(false);
   const [skip, setSkip] = useState(false);
   const [truePeak, setTruePeak] = useState(false);
@@ -64,9 +72,9 @@ export function ReplayGain({
   }>();
   const sameAlbum = useMemo(() => {
     const key = albumKey(items[0]);
-    return items.length > 1 && key && items.every((t) => albumKey(t) === key);
+    return items.length > 1 && !!key && items.every((t) => albumKey(t) === key);
   }, [items]);
-  const valid = Number(target) >= -30 && Number(target) <= -5;
+  const valid = Number(target) >= minTarget && Number(target) <= maxTarget;
   const incomplete = album && analysis && !analysis.album;
   const failures = useMemo(
     () => analysis?.rows.filter((row) => row.error).length ?? 0,
@@ -114,7 +122,7 @@ export function ReplayGain({
     const tracks: Track[] = [];
     const notices: string[] = [];
     analysis?.rows.forEach((row, i) => {
-      if (row.error) notices.push(items[i].path + " · " + message(row.error));
+      if (row.error) notices.push(title(items[i]) + " · " + message(row.error));
     });
     let bytes: number | undefined;
     for (const [track, patch] of changes) {
@@ -123,9 +131,9 @@ export function ReplayGain({
         tracks.push(result.summary);
         bytes = result.bytes;
         if (result.warning)
-          notices.push(track.path + " · " + message(result.warning));
+          notices.push(title(track) + " · " + message(result.warning));
       } catch (e) {
-        notices.push(track.path + " · " + message(e));
+        notices.push(title(track) + " · " + message(e));
       }
       progress((n) => n + 1);
     }
@@ -142,7 +150,15 @@ export function ReplayGain({
     if (saved) apply(saved.tracks, saved.bytes);
   }
   return (
-    <Sheet title={"ReplayGain · " + items.length + tr(" 首")} close={dismiss}>
+    <Sheet
+      origin="confirm"
+      title={
+        items.length === 1
+          ? "ReplayGain"
+          : "ReplayGain · " + items.length + tr(" 首")
+      }
+      close={dismiss}
+    >
       <div
         className="scroll gain"
         key={saved ? "done" : analysis ? "preview" + page : "setup" + page}
@@ -160,82 +176,35 @@ export function ReplayGain({
           </TransitionItem>
         ) : (
           <>
-            <label className="line">
-              {tr("目标响度")}
-              <input
-                type="number"
-                min="-30"
-                max="-5"
-                step="0.1"
-                value={target}
-                disabled={!!busy}
-                aria-invalid={!valid}
-                aria-describedby="gain-range"
-                onChange={(e) => setTarget(e.target.value)}
-              />{" "}
-              LUFS
-              <span id="gain-range" className={valid ? "" : "gain-error"}>
-                −30 … −5
-              </span>
-            </label>
-            <p>{tr("参考响度")} −18 LUFS</p>
+            {!analysis && items.length === 1 && <GainTrack track={items[0]} />}
+            <LoudnessControl
+              value={target}
+              change={setTarget}
+              valid={valid}
+              disabled={!!busy}
+            />
             {!analysis ? (
-              <fieldset disabled={!!busy}>
-                <label className="line">
-                  <input
-                    type="checkbox"
-                    checked={truePeak}
-                    onChange={(e) => setTruePeak(e.target.checked)}
-                  />
-                  {tr("使用真实峰值")}
-                </label>
-                <p>
-                  {tr(
-                    "采样峰值取最大样本幅度，真实峰值还会估算采样点之间的峰值。",
-                  )}
-                </p>
+              <>
+                <GainOptions
+                  truePeak={truePeak}
+                  setTruePeak={setTruePeak}
+                  album={album}
+                  setAlbum={setAlbum}
+                  sameAlbum={sameAlbum}
+                  skip={skip}
+                  setSkip={setSkip}
+                  disabled={!!busy}
+                />
                 {items.length > 1 && (
-                  <>
-                    <label className="line">
-                      <input
-                        type="checkbox"
-                        disabled={!sameAlbum}
-                        checked={album}
-                        onChange={(e) => setAlbum(e.target.checked)}
-                      />
-                      {tr("计算专辑增益")}
-                    </label>
-                    <p>
-                      {sameAlbum
-                        ? tr("仅用所选曲目计算，请选齐整张专辑。")
-                        : tr("请选择同一专辑和专辑歌手的曲目。")}
-                    </p>
-                  </>
+                  <div className="gain-list">
+                    {items.slice(offset, offset + pageSize).map((track) => (
+                      <GainTrack key={track.path} track={track} />
+                    ))}
+                  </div>
                 )}
-                <label className="line">
-                  <input
-                    type="checkbox"
-                    checked={skip && !album}
-                    disabled={album}
-                    onChange={(e) => setSkip(e.target.checked)}
-                  />
-                  {tr("跳过已有有效曲目增益和峰值的歌曲")}
-                </label>
-                <p>
-                  {album
-                    ? tr("专辑分析会重新测量全部所选曲目。")
-                    : tr("跳过时不检查原目标响度和峰值类型。")}
-                </p>
-                {items.slice(offset, offset + pageSize).map((t) => (
-                  <p key={t.path}>{t.path}</p>
-                ))}
-              </fieldset>
+              </>
             ) : (
               <TransitionItem variant="panel">
-                <p>
-                  {tr(truePeak ? "真实峰值" : "采样峰值")} ·{" "}
-                  {tr("仅写入标签，不重新编码音频。")}
-                </p>
                 {analysis.album && (
                   <p>
                     {tr("专辑响度")} {analysis.album[0].toFixed(2)} LUFS
@@ -258,45 +227,42 @@ export function ReplayGain({
                     const patch = changes.get(track) ?? {};
                     return (
                       <section key={track.path}>
-                        <h3>
-                          {title(track)}{" "}
-                          {row.loudness !== null && (
-                            <span>{row.loudness.toFixed(2)} LUFS</span>
-                          )}
-                        </h3>
-                        <p>{track.path}</p>
+                        <GainTrack track={track} loudness={row.loudness} />
                         {row.error ? (
                           <p className="gain-error">{message(row.error)}</p>
                         ) : (
                           row.loudness === null && <p>{tr("已跳过")}</p>
                         )}
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>{tr("标签")}</th>
-                              <th>{tr("现有值")}</th>
-                              <th>{tr("写入值")}</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {Object.entries({
-                              trackGain: "曲目增益",
-                              trackPeak: "曲目峰值",
-                              albumGain: "专辑增益",
-                              albumPeak: "专辑峰值",
-                              reference: "参考响度",
-                            }).map(
-                              ([name, label]) =>
-                                (row.current[name] || patch[name]) && (
-                                  <tr key={name}>
-                                    <th>{tr(label)}</th>
-                                    <td>{row.current[name] || "—"}</td>
-                                    <td>{patch[name] || tr("保持原值")}</td>
-                                  </tr>
-                                ),
-                            )}
-                          </tbody>
-                        </table>
+                        {(Object.keys(row.current).length > 0 ||
+                          changes.has(track)) && (
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>{tr("标签")}</th>
+                                <th>{tr("现有值")}</th>
+                                <th>{tr("写入值")}</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {Object.entries({
+                                trackGain: "曲目增益",
+                                trackPeak: truePeak ? "真实峰值" : "采样峰值",
+                                albumGain: "专辑增益",
+                                albumPeak: "专辑峰值",
+                                reference: "参考响度",
+                              }).map(
+                                ([name, label]) =>
+                                  (row.current[name] || patch[name]) && (
+                                    <tr key={name}>
+                                      <th>{tr(label)}</th>
+                                      <td>{row.current[name] || "—"}</td>
+                                      <td>{patch[name] || tr("保持原值")}</td>
+                                    </tr>
+                                  ),
+                              )}
+                            </tbody>
+                          </table>
+                        )}
                       </section>
                     );
                   })}
@@ -311,7 +277,7 @@ export function ReplayGain({
         )}
       </div>
       {!saved && items.length > pageSize && (
-        <div className="line">
+        <div className="line gain-pages">
           <button disabled={!page} onClick={() => setPage(page - 1)}>
             {tr("上一页")}
           </button>
@@ -325,7 +291,11 @@ export function ReplayGain({
         </div>
       )}
       <footer>
-        <button disabled={busy === "save"} onClick={dismiss}>
+        <button
+          className={analysis && !saved ? "gain-cancel" : undefined}
+          disabled={busy === "save"}
+          onClick={dismiss}
+        >
           {tr(saved ? "完成" : "取消")}
         </button>
         {analysis && !saved && (

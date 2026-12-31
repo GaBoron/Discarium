@@ -3,24 +3,21 @@ const english: Record<string, string> = {
   参考响度: "Reference loudness",
   专辑响度: "Album loudness",
   分析失败: "Analysis failed",
-  使用真实峰值: "Use true peak",
-  "采样峰值取最大样本幅度，真实峰值还会估算采样点之间的峰值。":
-    "Sample peak measures the highest sample amplitude. True peak also estimates peaks between samples.",
-  计算专辑增益: "Calculate album gain",
-  "仅用所选曲目计算，请选齐整张专辑。":
-    "Only selected tracks count. Select the entire album.",
-  "请选择同一专辑和专辑歌手的曲目。":
-    "Select tracks with the same album and album artist.",
-  跳过已有有效曲目增益和峰值的歌曲:
-    "Skip tracks with valid track gain and peak",
-  "专辑分析会重新测量全部所选曲目。":
-    "Album analysis measures every selected track again.",
-  "跳过时不检查原目标响度和峰值类型。":
-    "Skipping ignores the previous target and peak type.",
+  恢复参考响度: "Reset to reference loudness",
+  "请输入 −30 到 −5 之间的数值": "Enter a value between −30 and −5",
+  分析范围: "Analyze",
+  仅曲目: "Tracks",
+  曲目和专辑: "Tracks and album",
+  峰值类型: "Peak type",
+  取采样点的最大幅度: "Highest sample amplitude",
+  包含采样点之间的估算峰值: "Includes estimated peaks between samples",
+  仅计算所选曲目: "Only selected tracks count",
+  已有标签: "Existing tags",
+  重新分析: "Reanalyze",
+  跳过有效项: "Skip valid tags",
+  跳过已有有效增益和峰值的曲目: "Skip tracks with valid gain and peak",
   真实峰值: "True peak",
   采样峰值: "Sample peak",
-  "仅写入标签，不重新编码音频。":
-    "Only tags will change. Audio will not be re-encoded.",
   "有曲目分析失败，无法写入专辑结果。":
     "Some tracks failed analysis. Album results cannot be saved.",
   标签: "Tag",
