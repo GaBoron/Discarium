@@ -39,6 +39,7 @@ export function BackupPreference() {
         (error || status) && (
           <div className="feedback" role="status">
             {error && <div className="error">{error}</div>}
+            <div>{tr("写入校验成功后清理临时备份。")}</div>
             {status?.folder && <div>{status.folder}</div>}
             {status && status.pending > 0 && (
               <div className="error">

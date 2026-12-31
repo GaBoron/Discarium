@@ -205,7 +205,7 @@ function App() {
         bytes: result.bytes,
       }));
       show("");
-      const base = tr("标签已保存，原文件已备份");
+      const base = tr("标签已保存");
       report(result.warning ? `${base} · ${message(result.warning)}` : base);
     } catch (e) {
       show("");
@@ -550,7 +550,7 @@ function App() {
                     {edit.description || tr("未命名")}
                   </p>
                 ))}
-                <p>{tr("每首歌保留写入前的完整文件。")}</p>
+                <p>{tr("写入校验成功后清理临时备份。")}</p>
               </div>
               <footer>
                 <button disabled={writing} onClick={() => show("")}>

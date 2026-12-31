@@ -37,6 +37,12 @@ pub struct Status {
     pub pending: i64,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum BackupPolicy {
+    Temporary,
+    Retain,
+}
+
 pub struct Journal {
     db: Connection,
     folder: PathBuf,
@@ -131,7 +137,11 @@ impl Journal {
     }
 
     pub fn check_folder(&self, roots: &[PathBuf]) -> Result<()> {
-        ensure_outside_roots(&self.folder, roots, "备份目录位于音乐文件夹内，请先更改备份位置")
+        ensure_outside_roots(
+            &self.folder,
+            roots,
+            "备份目录位于音乐文件夹内，请先更改备份位置",
+        )
     }
 
     pub fn check_folder_if_reachable(&self, roots: &[PathBuf]) -> Result<()> {
@@ -240,11 +250,11 @@ impl Journal {
 
     // A prepared backup is no longer disposable. Only a confirmed replacement can
     // retire the prior version. SQLite commits that decision and its cleanup together.
-    fn finish(&self, job: &Pending, committed: bool) -> Result<()> {
+    fn finish(&self, job: &Pending, committed: bool, policy: BackupPolicy) -> Result<()> {
         let v = &job.version;
         let source = key(&v.source)?;
         let tx = self.db.unchecked_transaction()?;
-        let obsolete = if committed {
+        let obsolete = if committed && policy == BackupPolicy::Retain {
             let old = self.latest(&v.source)?;
             tx.execute(
                 "INSERT OR REPLACE INTO versions VALUES(?,?,?)",
@@ -280,16 +290,16 @@ impl Journal {
             && rename_handle(&file, &v.source, false).is_ok()
         {
             drop(file);
-            return self.finish(job, false);
+            return self.finish(job, false, BackupPolicy::Temporary);
         }
         if tags::stamp(&v.source).is_ok_and(|stamp| stamp == v.stamp) {
-            return self.finish(job, false);
+            return self.finish(job, false, BackupPolicy::Temporary);
         }
         let mut installed = job.edited.clone();
         installed.path = v.source.clone();
         if installed.verify().is_ok() {
             let _backup = v.copy.verify()?;
-            return self.finish(job, true);
+            return self.finish(job, true, BackupPolicy::Retain);
         }
         if job
             .displaced
@@ -298,7 +308,7 @@ impl Journal {
             && guard(&job.edited.path)
                 .is_ok_and(|f| identity(&f).ok().as_ref() == Some(&job.edited.id))
         {
-            return self.finish(job, false);
+            return self.finish(job, false, BackupPolicy::Temporary);
         }
         anyhow::bail!("上次写入待核对，请检查备份目录")
     }
@@ -349,26 +359,36 @@ impl Journal {
         })
     }
 
+    pub fn save(
+        &self,
+        path: &Path,
+        stamp: &str,
+        edit: impl FnOnce(&Path) -> Result<Track>,
+    ) -> Result<Track> {
+        self.publish(path, stamp, edit, BackupPolicy::Temporary)
+    }
+
     pub fn replace(
         &self,
         path: &Path,
         stamp: &str,
         edit: impl FnOnce(&Path) -> Result<Track>,
     ) -> Result<Track> {
-        let result = self.write(path, stamp, edit);
-        // After a successful rename a database failure leaves a durable pending job.
-        // Never report an already installed edit as an unsuccessful file write.
-        let _ = self.recover();
-        result
+        self.publish(path, stamp, edit, BackupPolicy::Retain)
     }
 
-    fn write(
+    fn publish(
         &self,
         path: &Path,
         stamp: &str,
         edit: impl FnOnce(&Path) -> Result<Track>,
+        policy: BackupPolicy,
     ) -> Result<Track> {
-        self.write_with_hooks(path, stamp, edit, |_| Ok(()), || Ok(()))
+        let result = self.write_with_hooks(path, stamp, edit, policy, |_| Ok(()), || Ok(()));
+        // After a successful rename a database failure leaves a durable pending job.
+        // Never report an already installed edit as an unsuccessful file write.
+        let _ = self.recover();
+        result
     }
 
     fn write_with_hooks(
@@ -376,6 +396,7 @@ impl Journal {
         path: &Path,
         stamp: &str,
         edit: impl FnOnce(&Path) -> Result<Track>,
+        policy: BackupPolicy,
         before_publish: impl FnOnce(&Path) -> Result<()>,
         after_displace: impl FnOnce() -> Result<()>,
     ) -> Result<Track> {
@@ -470,7 +491,7 @@ impl Journal {
             if rename_handle(&source, path, false).is_ok() {
                 drop(source);
                 drop(ready);
-                let _ = self.finish(&job, false);
+                let _ = self.finish(&job, false, BackupPolicy::Temporary);
                 return Err(err).context("替换失败，请关闭占用歌曲的程序后重试");
             }
             drop(source);
@@ -482,10 +503,15 @@ impl Journal {
         drop(ready);
         track.path = key(path)?.to_owned();
         // Renaming changes the Windows change time even when the data is identical.
-        if let Ok(stamp) = tags::stamp(path) {
+        // Keep the pending backup for recovery if final verification fails.
+        let mut installed = job.edited.clone();
+        installed.path = path.to_owned();
+        if let Ok(file) = installed.verify()
+            && let Ok(stamp) = tags::stamp_file(&file)
+        {
             track.stamp = stamp;
+            let _ = self.finish(&job, true, policy);
         }
-        let _ = self.finish(&job, true);
         Ok(track)
     }
 }

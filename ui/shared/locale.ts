@@ -142,8 +142,8 @@ const english: Record<string, string> = {
   覆盖已有: "Replace existing",
   "只向所选平台发送搜索词。确认写入前不会修改文件。":
     "Only the selected service receives search terms. Review changes before saving.",
-  "仅写入勾选项，每首保留写入前的备份。":
-    "Only checked changes will be saved. Each track is backed up first.",
+  "仅写入勾选项，校验成功后清理临时备份。":
+    "Only checked changes will be saved. Temporary backups are removed after verification.",
   匹配歌曲: "Matching track",
   未找到可靠匹配: "No reliable match",
   "专辑不同，已跳过封面": "Album differs. Artwork skipped.",
@@ -187,7 +187,7 @@ const english: Record<string, string> = {
     "Leave the studio and discard unapplied edits?",
   "放弃未保存的修改并退出？": "Discard unsaved changes and quit?",
   "放弃这首歌尚未保存的修改？": "Discard changes to this song?",
-  "标签已保存，原文件已备份": "Tags saved and original backed up",
+  "标签已保存": "Tags saved",
   制作歌词: "Lyric studio",
   音乐文件夹: "Music folders",
   设置: "Settings",
@@ -224,11 +224,7 @@ const english: Record<string, string> = {
     "Scans remove stale entries and keep up to 64 MB of index data and artwork thumbnails.",
   重建缓存: "Rebuild cache",
   写入与备份: "Saving and backups",
-  "每首歌保留写入前的完整文件。更改位置只影响后续写入。":
-    "One full pre-save copy per song. Location changes apply to future writes.",
-  "每首歌保留写入前的完整文件。可在设置中恢复。":
-    "One full pre-save copy per song. Restore it in Settings.",
-  "每首歌保留写入前的完整文件。": "One full pre-save copy per song.",
+  "写入校验成功后清理临时备份。": "Temporary backups are removed after verification.",
   选择: "Choose",
   恢复默认: "Reset",
   已登记备份: "Registered backups",
@@ -301,8 +297,8 @@ const english: Record<string, string> = {
   正在导入: "Importing…",
   "批量编辑 · ": "Batch edit · ",
   "已保存 ": "Saved ",
-  "下列字段会覆盖所选歌曲的原值。每首歌只保留写入前的完整备份。":
-    "These fields will replace existing values. Only the most recent pre-save copy of each song will be kept.",
+  "下列字段会覆盖所选歌曲的原值。写入校验成功后清理临时备份。":
+    "These fields will replace existing values. Temporary backups are removed after verification.",
   留空的字段保持原值: "Leave fields blank to keep existing values",
   完成: "Done",
   预览更改: "Review changes",

@@ -180,6 +180,7 @@ fn concurrent_publish_race_never_overwrites_external() -> Result<()> {
             fs::write(tmp, b"edited-v2")?;
             dummy_track(tmp)
         },
+        BackupPolicy::Retain,
         |edited_path| {
             assert!(fs::rename(&ext_source, &song).is_err());
             assert!(fs::rename(&ext_temp, edited_path).is_err());
@@ -203,6 +204,7 @@ fn concurrent_publish_race_never_overwrites_external() -> Result<()> {
             fs::write(tmp, b"edited-v4")?;
             dummy_track(tmp)
         },
+        BackupPolicy::Temporary,
         |_| Ok(()),
         || {
             fs::rename(&external_new, &song)?;
@@ -314,6 +316,29 @@ fn minimal_wav(payload: &[u8]) -> Vec<u8> {
     wav.extend_from_slice(&(payload.len() as u32).to_le_bytes());
     wav.extend_from_slice(payload);
     wav
+}
+
+#[test]
+fn verified_saves_release_only_the_new_backup() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let song = temp.path().join("song.wav");
+    let journal = Journal::open(&temp.path().join("home"))?;
+    fs::write(&song, minimal_wav(b"original"))?;
+    let edit = |tmp: &Path| {
+        fs::write(tmp, minimal_wav(b"new-data"))?;
+        tags::read(tmp, false)
+    };
+    journal.save(&song, &tags::stamp(&song)?, edit)?;
+    assert_eq!(fs::read(&song)?, minimal_wav(b"new-data"));
+    assert_eq!(journal.status(Some(&song))?.pending, 0);
+    assert!(journal.latest(&song)?.is_none());
+    assert_eq!(fs::read_dir(&journal.folder)?.count(), 0);
+    journal.replace(&song, &tags::stamp(&song)?, edit)?;
+    let prior = journal.latest(&song)?.unwrap().copy.path;
+    journal.save(&song, &tags::stamp(&song)?, edit)?;
+    assert!(prior.exists());
+    assert_eq!(fs::read_dir(&journal.folder)?.count(), 1);
+    Ok(())
 }
 
 #[test]

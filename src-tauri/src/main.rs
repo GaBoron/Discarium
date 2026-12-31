@@ -144,7 +144,7 @@ async fn save(
         library.check(&path)?;
         let journal = library.journal()?;
         journal.check_folder(&library.roots()?)?;
-        let saved = journal.replace(&path, &stamp, |tmp| {
+        let saved = journal.save(&path, &stamp, |tmp| {
             tags::edit_with_photos(
                 tmp,
                 &patch,

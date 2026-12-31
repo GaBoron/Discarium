@@ -74,7 +74,7 @@ export function Batch({
             <>
               <p>
                 {tr(
-                  "下列字段会覆盖所选歌曲的原值。每首歌只保留写入前的完整备份。",
+                  "下列字段会覆盖所选歌曲的原值。写入校验成功后清理临时备份。",
                 )}
               </p>
               {Object.entries(changes).map(([k, v]) => (

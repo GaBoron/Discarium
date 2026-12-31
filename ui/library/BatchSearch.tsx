@@ -304,7 +304,7 @@ export function BatchSearch({
             {review && (
               <div className="line">
                 <p className="grow">
-                  {tr("仅写入勾选项，每首保留写入前的备份。")}
+                  {tr("仅写入勾选项，校验成功后清理临时备份。")}
                 </p>
                 <button
                   onClick={() =>
