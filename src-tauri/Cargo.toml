@@ -29,6 +29,8 @@ tempfile = "3"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 uuid = { version = "1", features = ["v4"] }
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation"] }
+symphonia = { version = "0.5.5", features = ["aac", "isomp4", "mp3", "alac", "aiff"] }
+ebur128 = "0.1.11"
 
 [[test]]
 name="library"

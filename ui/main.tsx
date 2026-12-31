@@ -39,6 +39,7 @@ import { Lookup } from "./lookup/Lookup";
 import { Studio } from "./studio/Studio";
 import { BatchSearch } from "./library/BatchSearch";
 import { Batch } from "./library/Batch";
+import { ReplayGain } from "./library/ReplayGain";
 import "./style.css";
 import "./shared/tips";
 import { focusCover } from "./library/coverMotion";
@@ -128,7 +129,12 @@ function App() {
     );
     const unlisten = win.onCloseRequested((e) => {
       const v = active.current;
-      if (v.writing || v.panel === "batch" || v.panel === "batch-search")
+      if (
+        v.writing ||
+        v.panel === "batch" ||
+        v.panel === "batch-search" ||
+        v.panel === "gain"
+      )
         return e.preventDefault();
       if (v.panel === "studio" || v.dirty) {
         e.preventDefault();
@@ -311,12 +317,12 @@ function App() {
           busy={busy}
           open={(t, row) => open(t, false, row)}
           scan={() => scan()}
-          batch={async (items, search) => {
+          batch={async (items, action) => {
             if (!busy && !writing && (await discard())) {
               update(track);
               ++serial.current;
               select(items);
-              show(search ? "batch-search" : "batch");
+              show(action);
             }
           }}
         />
@@ -392,6 +398,13 @@ function App() {
                   }}
                   undo={() => update(track)}
                   studio={launchStudio}
+                  gain={async () => {
+                    if (!track || !(await discard())) return;
+                    update(track);
+                    ++serial.current;
+                    select([track]);
+                    show("gain");
+                  }}
                   convert={() => {
                     ++serial.current;
                     show("convert");
@@ -569,6 +582,14 @@ function App() {
           )}
           {panel === "batch-search" && (
             <BatchSearch
+              key={panel}
+              items={batch}
+              close={() => show("")}
+              apply={applyBatch}
+            />
+          )}
+          {panel === "gain" && (
+            <ReplayGain
               key={panel}
               items={batch}
               close={() => show("")}

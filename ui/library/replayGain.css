@@ -1,0 +1,67 @@
+.batch-actions .gain-action {
+  grid-column: 1 / -1;
+}
+.gain {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.gain fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.gain label {
+  margin-top: 16px;
+  font-weight: 500;
+}
+.gain input[type="number"] {
+  background: var(--field);
+  padding: 8px;
+  width: 86px;
+  border-radius: 8px;
+}
+.gain input:focus-visible {
+  outline: 2px solid var(--blue);
+}
+.gain input[type="checkbox"] {
+  accent-color: var(--blue);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.gain p,
+.gain span {
+  color: var(--label);
+  font-size: 13px;
+  margin: 6px 0 14px;
+}
+.gain .gain-error {
+  color: var(--danger);
+}
+.gain section {
+  border-top: 1px solid var(--line);
+  padding-bottom: 18px;
+}
+.gain h3 span {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+.gain table {
+  table-layout: fixed;
+  width: 100%;
+}
+.gain th,
+.gain td {
+  padding: 4px;
+  text-align: right;
+}
+.gain th {
+  font-weight: 500;
+  color: var(--label);
+}
+.gain th:first-child {
+  text-align: left;
+}
+.gain td:last-child {
+  color: var(--blue);
+}

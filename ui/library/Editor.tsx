@@ -6,6 +6,7 @@ import { ArtistPictures } from "./ArtistPictures";
 import { useState } from "react";
 import {
   Search,
+  AudioLines,
   Undo2,
   Check,
   ImagePlus,
@@ -40,6 +41,7 @@ export function Editor({
   lookup,
   convert,
   studio,
+  gain,
   report,
   stale,
 }: {
@@ -50,6 +52,7 @@ export function Editor({
   undo: () => void;
   convert: () => void;
   studio: () => void;
+  gain: () => void;
   lookup: (target: "lyrics" | "lookup" | "cover") => void;
   report: (s: string) => void;
   stale: () => void;
@@ -241,13 +244,21 @@ export function Editor({
             </>
           ) : (
             (tab === 0 || tab === 2) && (
-              <button
-                className="pale"
-                onClick={() => lookup(tab === 2 ? "cover" : "lookup")}
-              >
-                <Search />
-                {tr(tab === 2 ? "搜索封面" : "在线匹配")}
-              </button>
+              <>
+                <button
+                  className="pale"
+                  onClick={() => lookup(tab === 2 ? "cover" : "lookup")}
+                >
+                  <Search />
+                  {tr(tab === 2 ? "搜索封面" : "在线匹配")}
+                </button>
+                {tab === 0 && (
+                  <button onClick={gain}>
+                    <AudioLines />
+                    ReplayGain
+                  </button>
+                )}
+              </>
             )
           )
         }

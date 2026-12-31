@@ -16,6 +16,69 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io::Cursor, path::Path, time::UNIX_EPOCH};
 
 pub type Fields = BTreeMap<String, String>;
+const GAIN_KEYS: [(&str, ItemKey); 4] = [
+    ("trackGain", ReplayGainTrackGain),
+    ("trackPeak", ReplayGainTrackPeak),
+    ("albumGain", ReplayGainAlbumGain),
+    ("albumPeak", ReplayGainAlbumPeak),
+];
+
+pub fn gain_fields(path: &Path) -> Result<Fields> {
+    let file = Probe::open(path)?
+        .guess_file_type()?
+        .options(ParseOptions::new().read_cover_art(false))
+        .read()?;
+    let tags = ordered(&file);
+    let mut values = read_fields(&tags, GAIN_KEYS);
+    if let Some(reference) = tags.iter().find_map(|tag| legacy_reference(tag)) {
+        values.insert("reference".into(), reference);
+    }
+    Ok(values)
+}
+
+// Lofty keeps this nonstandard field in the native companion. Display it
+// without converting a legacy SPL value to LUFS or rewriting it.
+fn legacy_reference(tag: &Tag) -> Option<String> {
+    use lofty::{
+        id3::v2::{Frame, Id3v2Tag},
+        mp4::{AtomData, AtomIdent, Ilst},
+        ogg::tag::VorbisComments,
+    };
+    const KEY: &str = "REPLAYGAIN_REFERENCE_LOUDNESS";
+    if !tag.has_format_specific_items() {
+        return None;
+    }
+    let mut native = tag.clone();
+    native.clear();
+    match tag.tag_type() {
+        TagType::VorbisComments => VorbisComments::from(native).get(KEY).map(str::to_owned),
+        TagType::Ape => ApeTag::from(native)
+            .get(KEY)?
+            .value()
+            .text()
+            .map(str::to_owned),
+        TagType::Id3v2 => Id3v2Tag::from(native)
+            .into_iter()
+            .find_map(|frame| match frame {
+                Frame::UserText(text) if text.description.eq_ignore_ascii_case(KEY) => {
+                    Some(text.content.to_string())
+                }
+                _ => None,
+            }),
+        TagType::Mp4Ilst => Ilst::from(native).into_iter().find_map(|atom| {
+            if let AtomIdent::Freeform { mean, name } = atom.ident()
+                && mean == "com.apple.iTunes"
+                && name.eq_ignore_ascii_case(KEY)
+                && let Some(AtomData::UTF8(value)) = atom.data().next()
+            {
+                return Some(value.clone());
+            }
+            None
+        }),
+        _ => None,
+    }
+}
+
 const KEYS: [(&str, ItemKey); 14] = [
     ("title", TrackTitle),
     ("artist", TrackArtist),
@@ -94,11 +157,15 @@ fn ordered(file: &TaggedFile) -> Vec<&Tag> {
 }
 
 fn fields(tags: &[&Tag], summary: bool) -> Fields {
+    let keys = KEYS
+        .into_iter()
+        .filter(|(_, key)| !summary || !matches!(key, Lyrics | Comment));
+    read_fields(tags, keys)
+}
+
+fn read_fields(tags: &[&Tag], keys: impl IntoIterator<Item = (&'static str, ItemKey)>) -> Fields {
     let mut fields = Fields::new();
-    for (name, key) in KEYS {
-        if summary && matches!(key, Lyrics | Comment) {
-            continue;
-        }
+    for (name, key) in keys {
         for tag in tags {
             let value = tag
                 .get_strings(key_for(tag, key))
@@ -281,7 +348,12 @@ pub fn read_editor(path: &Path, validated_cover: Option<&str>) -> Result<Track> 
 
 fn patch_fields(tag: &mut Tag, patch: &Fields) -> Result<()> {
     for (name, value) in patch {
-        let key = KEYS.iter().find(|(n, _)| n == name).context("未知标签")?.1;
+        let key = KEYS
+            .iter()
+            .chain(&GAIN_KEYS)
+            .find(|(n, _)| n == name)
+            .context("未知标签")?
+            .1;
         let actual = key_for(tag, key);
         let multiple = matches!(key, TrackArtist | AlbumArtist | Genre | Composer | Lyricist);
         ensure!(!value.contains('\0'), "{name} 包含空字符");
@@ -493,11 +565,13 @@ pub fn edit_with_photos(
         verify_tag(other, after.tag(other.tag_type()).context("次要标签丢失")?)?;
     }
     let verified = describe(tmp, stamp(tmp)?, &after, false, None)?.0;
+    let gains = read_fields(&ordered(&after), GAIN_KEYS);
     for (name, value) in patch {
         ensure!(
             verified
                 .fields
                 .get(name)
+                .or_else(|| gains.get(name))
                 .map(String::as_str)
                 .unwrap_or_default()
                 == value,

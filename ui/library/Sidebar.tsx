@@ -2,6 +2,7 @@ import { text as tr } from "../shared/locale";
 import { useState, useMemo, useRef, useLayoutEffect } from "react";
 import {
   ListFilter,
+  AudioLines,
   PenLine,
   ArrowDown,
   Search,
@@ -44,7 +45,7 @@ export function Sidebar({
   open: (t: Track, row: HTMLElement) => void;
   scan: () => void;
   busy: boolean;
-  batch: (tracks: Track[], search?: boolean) => void;
+  batch: (tracks: Track[], action: "batch" | "batch-search" | "gain") => void;
 }) {
   const [q, query] = useState("");
   const [tab, setTab] = useState(0);
@@ -493,7 +494,7 @@ export function Sidebar({
               <button
                 className="pale"
                 disabled={!selected.length}
-                onClick={() => batch(selected, true)}
+                onClick={() => batch(selected, "batch-search")}
               >
                 <Search />
                 {tr("批量搜索")}
@@ -501,10 +502,18 @@ export function Sidebar({
               <button
                 className="primary"
                 disabled={!selected.length}
-                onClick={() => batch(selected)}
+                onClick={() => batch(selected, "batch")}
               >
                 <PenLine />
                 {tr("批量编辑")}
+              </button>
+              <button
+                className="gain-action"
+                disabled={!selected.length}
+                onClick={() => batch(selected, "gain")}
+              >
+                <AudioLines />
+                ReplayGain
               </button>
             </footer>
           </motion.div>

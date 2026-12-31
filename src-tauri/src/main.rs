@@ -8,6 +8,7 @@ mod library;
 mod lyrics;
 mod online;
 mod owned;
+mod replaygain;
 mod tags;
 mod updates;
 use anyhow::{Result, ensure};
@@ -16,11 +17,52 @@ use library::{Library, SaveOutcome, Snapshot};
 use std::{
     fs,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 use tags::{Fields, Track};
 
 type Shared = Arc<Mutex<Library>>;
+
+#[tauri::command]
+fn cancel_gain(generation: tauri::State<'_, Arc<AtomicUsize>>) {
+    generation.fetch_add(1, Ordering::Relaxed);
+}
+
+#[tauri::command]
+async fn analyze_gain(
+    state: tauri::State<'_, Shared>,
+    generation: tauri::State<'_, Arc<AtomicUsize>>,
+    sources: Vec<replaygain::Source>,
+    album: bool,
+    true_peak: bool,
+    skip: bool,
+    progress: tauri::ipc::Channel<usize>,
+) -> Result<replaygain::Analysis, String> {
+    let shared = state.inner().clone();
+    let generation = generation.inner().clone();
+    let current = generation.load(Ordering::Relaxed);
+    work(move || {
+        {
+            let library = shared.lock().map_err(|_| anyhow::anyhow!("曲库忙"))?;
+            for source in &sources {
+                library.check(&source.path)?;
+            }
+        }
+        replaygain::analyze(
+            &sources,
+            album,
+            true_peak,
+            skip,
+            || generation.load(Ordering::Relaxed) != current,
+            |done| Ok(progress.send(done)?),
+        )
+    })
+    .await
+}
+
 async fn work<T: Send + 'static>(
     f: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T, String> {
@@ -334,7 +376,10 @@ fn main() {
             Library::new().expect("曲库初始化失败"),
         )))
         .manage(batch::Service::default())
+        .manage(Arc::new(AtomicUsize::new(0)))
         .invoke_handler(tauri::generate_handler![
+            analyze_gain,
+            cancel_gain,
             batch_request,
             check_update,
             open_release,

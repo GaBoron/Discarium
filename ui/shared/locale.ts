@@ -1,4 +1,42 @@
 const english: Record<string, string> = {
+  目标响度: "Target loudness",
+  参考响度: "Reference loudness",
+  专辑响度: "Album loudness",
+  分析失败: "Analysis failed",
+  使用真实峰值: "Use true peak",
+  "采样峰值取最大样本幅度，真实峰值还会估算采样点之间的峰值。":
+    "Sample peak measures the highest sample amplitude. True peak also estimates peaks between samples.",
+  计算专辑增益: "Calculate album gain",
+  "仅用所选曲目计算，请选齐整张专辑。":
+    "Only selected tracks count. Select the entire album.",
+  "请选择同一专辑和专辑歌手的曲目。":
+    "Select tracks with the same album and album artist.",
+  跳过已有有效曲目增益和峰值的歌曲:
+    "Skip tracks with valid track gain and peak",
+  "专辑分析会重新测量全部所选曲目。":
+    "Album analysis measures every selected track again.",
+  "跳过时不检查原目标响度和峰值类型。":
+    "Skipping ignores the previous target and peak type.",
+  真实峰值: "True peak",
+  采样峰值: "Sample peak",
+  "仅写入标签，不重新编码音频。":
+    "Only tags will change. Audio will not be re-encoded.",
+  "有曲目分析失败，无法写入专辑结果。":
+    "Some tracks failed analysis. Album results cannot be saved.",
+  标签: "Tag",
+  现有值: "Current",
+  写入值: "New",
+  保持原值: "Unchanged",
+  曲目增益: "Track gain",
+  曲目峰值: "Track peak",
+  专辑增益: "Album gain",
+  专辑峰值: "Album peak",
+  开始分析: "Analyze",
+  已取消: "Cancelled",
+  没有可解码的音轨: "No decodable audio track",
+  仅支持单声道或立体声: "Only mono and stereo are supported",
+  音频参数中途变化: "Audio format changed during analysis",
+  音频太短或响度过低: "Audio is too short or too quiet",
   "曲库忙，请重启": "Library busy. Restart the app.",
   导出歌词: "Export lyrics",
   "保留逐字时间和声部，不含翻译和音译。":
