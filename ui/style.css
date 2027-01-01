@@ -765,6 +765,11 @@ dialog:has(.settings-scroll) * {
   user-select: none;
   -webkit-user-select: none;
 }
+dialog:has(.settings-scroll) input,
+dialog:has(.settings-scroll) textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
 .sheet footer {
   padding-inline: 0;
 }
@@ -1216,4 +1221,86 @@ body {
 .expandable-panel > div {
   min-height: 0;
   overflow: clip;
+}
+
+.artist-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+}
+.rule-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rule-section > small {
+  color: var(--label);
+  font-size: 12px;
+  font-weight: 600;
+}
+.rule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 4px 3px 9px;
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.3;
+}
+.rule-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rule-chip > button {
+  min-height: 22px;
+  width: 22px;
+  padding: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--grey);
+}
+.rule-chip > button:hover {
+  background: var(--over);
+  color: var(--ink);
+}
+.rule-chip > button svg {
+  width: 13px;
+  height: 13px;
+}
+.rule-empty {
+  color: var(--grey);
+  font-size: 12px;
+}
+.sheet form.rule-add {
+  padding: 0;
+}
+.sheet form.rule-add input {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--field);
+}
+.sheet form.rule-add button {
+  flex: none;
+  white-space: nowrap;
+}
+.rule-footer {
+  justify-content: flex-start;
+}
+.rule-note {
+  margin: 0;
+  color: var(--grey);
+  font-size: 12px;
+  line-height: 1.5;
 }

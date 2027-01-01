@@ -23,6 +23,7 @@ import {
   title,
   file,
   mb,
+  type ArtistRules,
   type Track,
 } from "../model";
 import {
@@ -34,6 +35,7 @@ import {
 } from "../shared/parts";
 export function Editor({
   draft,
+  artistRules,
   update,
   dirty,
   save,
@@ -46,6 +48,7 @@ export function Editor({
   stale,
 }: {
   draft: Track;
+  artistRules: ArtistRules;
   update: (t: Track) => void;
   dirty: boolean;
   save: () => void;
@@ -170,6 +173,7 @@ export function Editor({
               ) : tab === 3 ? (
                 <ArtistPictures
                   key={draft.path + draft.stamp}
+                  artistRules={artistRules}
                   stale={stale}
                   draft={draft}
                   update={update}

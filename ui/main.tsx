@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { ArtistRulesPreference } from "./settings/ArtistRulesPreference";
 import { BackupPreference } from "./settings/BackupPreference";
 import { WindowControls } from "./shared/WindowControls";
 import { text as tr, message } from "./shared/locale";
@@ -22,10 +23,14 @@ import {
 import {
   diff,
   file,
+  groupTracks,
+  loadArtistRules,
   mergeTracks,
   syncOpenedTrack,
   refreshDraft,
+  saveArtistRules,
   names,
+  type ArtistRules,
   type Library,
   type Track,
 } from "./model";
@@ -52,6 +57,10 @@ document.documentElement.dataset.theme =
 function App() {
   const [locale, setLocale] = useState(document.documentElement.lang);
   const [theme, setTheme] = useState(document.documentElement.dataset.theme);
+  const [artistRules, setArtistRules] = useState<ArtistRules>(() =>
+    loadArtistRules(),
+  );
+  const [artistIndexVersion, setArtistIndexVersion] = useState(0);
   const [lib, setLib] = useState<Library>({
     roots: [],
     tracks: [],
@@ -273,6 +282,22 @@ function App() {
     const currentHit = track && updated.find((t) => t.path === track.path);
     if (currentHit) await open(currentHit, true);
   }
+  function updateArtistRules(next: ArtistRules) {
+    const saved = saveArtistRules(next);
+    setArtistRules(saved);
+    setArtistIndexVersion((v) => v + 1);
+  }
+  function rebuildArtistIndex() {
+    setArtistIndexVersion((v) => v + 1);
+    const count = groupTracks(
+      lib.tracks,
+      "artist",
+      locale,
+      undefined,
+      artistRules,
+    ).filter((g) => g.name).length;
+    report(tr("已重建艺术家索引 · ") + count + tr(" 位歌手"));
+  }
   return (
     <MotionConfig transition={spring} reducedMotion="user">
       <motion.main
@@ -313,6 +338,8 @@ function App() {
         <Sidebar
           hidden={panel === "studio"}
           tracks={lib.tracks}
+          artistRules={artistRules}
+          artistIndexVersion={artistIndexVersion}
           current={opening?.track ?? track}
           busy={busy}
           open={(t, row) => open(t, false, row)}
@@ -370,6 +397,7 @@ function App() {
               >
                 <Editor
                   draft={draft}
+                  artistRules={artistRules}
                   stale={() => {
                     if (busy || writing || panel || opening) return;
                     if (refreshed.current === draft.path + draft.stamp) {
@@ -514,7 +542,13 @@ function App() {
             >
               <div
                 className="scroll settings-scroll"
-                onCopy={(e) => e.preventDefault()}
+                onCopy={(e) => {
+                  if (
+                    !(e.target instanceof HTMLInputElement) &&
+                    !(e.target instanceof HTMLTextAreaElement)
+                  )
+                    e.preventDefault();
+                }}
               >
                 <Preference label={tr("外观")}>
                   <Picker
@@ -542,6 +576,11 @@ function App() {
                     }}
                   />
                 </Preference>
+                <ArtistRulesPreference
+                  rules={artistRules}
+                  onChange={updateArtistRules}
+                  onRebuild={rebuildArtistIndex}
+                />
                 <BackupPreference />
                 <UpdatePreference />
               </div>
@@ -584,6 +623,7 @@ function App() {
             <BatchSearch
               key={panel}
               items={batch}
+              artistRules={artistRules}
               close={() => show("")}
               apply={applyBatch}
             />

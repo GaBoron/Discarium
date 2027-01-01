@@ -8,7 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { names, title, type Track } from "../model";
+import { names, title, type ArtistRules, type Track } from "../model";
 import { text as tr, message } from "../shared/locale";
 import { Cover, Sheet, Tabs } from "../shared/parts";
 import { LibraryCover } from "./LibraryCover";
@@ -173,10 +173,12 @@ type Phase = "setup" | "search" | "review" | "write" | "done";
 const pageSize = 24;
 export function BatchSearch({
   items,
+  artistRules,
   close,
   apply,
 }: {
   items: Track[];
+  artistRules: ArtistRules;
   close: () => void;
   apply: (tracks: Track[], bytes?: number) => void;
 }) {
@@ -249,6 +251,8 @@ export function BatchSearch({
         setStage(label);
         preview(row.matches.length || row.changes.length ? row : undefined);
       },
+      undefined,
+      artistRules,
     );
     const results: ResultRow[] = [];
     for (const track of items) {

@@ -7,6 +7,7 @@ import {
   portraitCredit,
   portraitQuery,
   matchingPortraits,
+  type ArtistRules,
   type Track,
   type PhotoEdit,
 } from "../model";
@@ -121,11 +122,13 @@ function ArtistSearch({
 
 export function ArtistPictures({
   draft,
+  artistRules,
   update,
   report,
   stale,
 }: {
   draft: Track;
+  artistRules: ArtistRules;
   update: (track: Track) => void;
   report: (message: string) => void;
   stale: () => void;
@@ -133,7 +136,7 @@ export function ArtistPictures({
   const photos = draft.artistPhotos ?? [];
   const edits = draft.photoEdits ?? [];
   const added = edits.filter((e) => e.index === null);
-  const artists = artistNames(draft.fields.artist);
+  const artists = artistNames(draft.fields.artist, artistRules);
   const [artist, setArtist] = useState(artists[0] || "");
   const [kind, setKind] = useState(8);
   const [position, select] = useState(0);

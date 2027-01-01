@@ -264,6 +264,190 @@ export function portraitQuery(
   );
 }
 
+export type ArtistRules = {
+  separators: string[];
+  exceptions: string[];
+};
+
+export const DEFAULT_ARTIST_SEPARATORS = [
+  "/",
+  "、",
+  ";",
+  "&",
+  "+",
+  "|",
+  "×",
+  "feat.",
+  "ft.",
+  "with",
+] as const;
+
+export const DEFAULT_ARTIST_RULES: ArtistRules = {
+  separators: [...DEFAULT_ARTIST_SEPARATORS],
+  exceptions: [],
+};
+
+const ARTIST_RULES_STORAGE = "artistRules";
+
+const WIDTH_VARIANTS: Record<string, string> = {
+  "/": "[/／]",
+  "／": "[/／]",
+  ";": "[;；]",
+  "；": "[;；]",
+  "&": "[&＆]",
+  "＆": "[&＆]",
+  "+": "[+＋]",
+  "＋": "[+＋]",
+  ",": "[,，]",
+  "，": "[,，]",
+  "(": "[(（]",
+  "（": "[(（]",
+  ")": "[)）]",
+  "）": "[)）]",
+};
+
+function escapeRegex(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function cleanArtistText(value: string) {
+  return value
+    .replace(/[\u0000\u200b\u2060\ufeff]/g, "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+export function normalizeArtistRules(
+  input?: Partial<ArtistRules> | null,
+): ArtistRules {
+  const separators: string[] = [];
+  const seenSep = new Set<string>();
+  const rawSeparators = Array.isArray(input?.separators)
+    ? input.separators
+    : [...DEFAULT_ARTIST_SEPARATORS];
+  for (const item of rawSeparators) {
+    if (typeof item !== "string") continue;
+    const cleaned = cleanArtistText(item);
+    if (!cleaned) continue;
+    const key = cleaned.normalize("NFKC").toLowerCase();
+    if (!seenSep.has(key)) {
+      seenSep.add(key);
+      separators.push(cleaned);
+    }
+  }
+
+  const exceptions: string[] = [];
+  const seenExc = new Set<string>();
+  const rawExceptions = Array.isArray(input?.exceptions)
+    ? input.exceptions
+    : [];
+  for (const item of rawExceptions) {
+    if (typeof item !== "string") continue;
+    const cleaned = cleanArtistText(item);
+    const key = artistKey(cleaned);
+    if (key && !seenExc.has(key)) {
+      seenExc.add(key);
+      exceptions.push(cleaned);
+    }
+  }
+
+  return { separators, exceptions };
+}
+
+export function artistRulesEqual(a: ArtistRules, b: ArtistRules) {
+  return (
+    a.separators.length === b.separators.length &&
+    a.exceptions.length === b.exceptions.length &&
+    a.separators.every((v, i) => v === b.separators[i]) &&
+    a.exceptions.every((v, i) => v === b.exceptions[i])
+  );
+}
+
+export function loadArtistRules(): ArtistRules {
+  if (typeof localStorage === "undefined") return DEFAULT_ARTIST_RULES;
+  try {
+    const raw = localStorage.getItem(ARTIST_RULES_STORAGE);
+    if (!raw) return DEFAULT_ARTIST_RULES;
+    return normalizeArtistRules(JSON.parse(raw) as Partial<ArtistRules>);
+  } catch {
+    return DEFAULT_ARTIST_RULES;
+  }
+}
+
+export function saveArtistRules(rules: ArtistRules): ArtistRules {
+  const normalized = normalizeArtistRules(rules);
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(ARTIST_RULES_STORAGE, JSON.stringify(normalized));
+    } catch {
+      // Ignore storage quota or privacy-mode errors; in-memory rules still apply.
+    }
+  }
+  return normalized;
+}
+
+type CompiledArtistRules = {
+  sepAt: RegExp | null;
+  sepSearch: RegExp | null;
+  exceptions: RegExp[];
+};
+
+const compiledRulesCache = new WeakMap<ArtistRules, CompiledArtistRules>();
+
+function separatorPattern(token: string) {
+  const normalized = token.normalize("NFKC");
+  if (normalized === "+") return "\\s+[+＋]\\s+";
+  if (normalized === "/") return "\\s*[/／]\\s*";
+  if (normalized === ";") return "\\s*[;；]\\s*";
+  if (normalized === "&") return "\\s*[&＆]\\s*";
+  // Word-like ASCII separators (e.g. feat., ft., with, vs., x) require whitespace boundaries
+  // so they never split inside ordinary words.
+  if (/^[a-z]+\.?$/i.test(normalized)) {
+    const hasDot = normalized.endsWith(".");
+    const base = escapeRegex(hasDot ? normalized.slice(0, -1) : normalized);
+    return hasDot ? `(?:\\s+|^)${base}\\.?\\s+` : `\\s+${base}\\s+`;
+  }
+  return `\\s*${escapeRegex(token)}\\s*`;
+}
+
+function exceptionPattern(name: string) {
+  const normalized = name.normalize("NFKC");
+  let pattern = "";
+  let inSpace = false;
+  for (const ch of normalized) {
+    if (/\s/.test(ch)) {
+      if (!inSpace) {
+        pattern += "\\s+";
+        inSpace = true;
+      }
+      continue;
+    }
+    inSpace = false;
+    pattern += WIDTH_VARIANTS[ch] ?? escapeRegex(ch);
+  }
+  return new RegExp(pattern, "iy");
+}
+
+function compileArtistRules(rules: ArtistRules): CompiledArtistRules {
+  const cached = compiledRulesCache.get(rules);
+  if (cached) return cached;
+
+  const sepPatterns = [...rules.separators]
+    .sort((a, b) => b.length - a.length)
+    .map(separatorPattern);
+  const sepSource = sepPatterns.length ? `(?:${sepPatterns.join("|")})` : "";
+  const compiled: CompiledArtistRules = {
+    sepAt: sepSource ? new RegExp(sepSource, "iy") : null,
+    sepSearch: sepSource ? new RegExp(sepSource, "ig") : null,
+    exceptions: [...rules.exceptions]
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length)
+      .map(exceptionPattern),
+  };
+  compiledRulesCache.set(rules, compiled);
+  return compiled;
+}
+
 export function portraitIndex(
   track: Track,
   name: string,
@@ -279,11 +463,14 @@ export function portraitIndex(
   return -1;
 }
 
-export function artistPortraits(tracks: Track[]) {
+export function artistPortraits(
+  tracks: Track[],
+  rules: ArtistRules = DEFAULT_ARTIST_RULES,
+) {
   const candidates = new Map<string, (PortraitRef & { priority: number })[]>();
   for (const track of tracks) {
     if (!track.artistPhotos?.length) continue;
-    const artists = artistNames(track.fields.artist);
+    const artists = artistNames(track.fields.artist, rules);
     track.artistPhotos.forEach((photo, index) => {
       const description = artistKey(photo.description);
       const name = description
@@ -314,18 +501,67 @@ export function artistPortraits(tracks: Track[]) {
   return portraits;
 }
 
-// Commas can be part of an artist name. Split display credits without changing the original tag or writing inferred separators.
-export function artistNames(value = "") {
+// Split display credits for library browsing without altering the original tag
+// or inferring tag-write separators. Multi-value line breaks always split.
+export function artistNames(
+  value = "",
+  rules: ArtistRules = DEFAULT_ARTIST_RULES,
+) {
   const names = new Map<string, string>();
-  for (const part of value.split(
-    /(?:[\r\n\u0000、;；&＆|×／]|\s*\/\s*|\s+\+\s+|\b(?:feat|ft)\.?\s+|\s+with\s+)/i,
-  )) {
-    const name = part
-      .replace(/[\u0000\u200b\u2060\ufeff]/g, "")
-      .trim()
-      .replace(/\s+/g, " ");
+  const compiled = compileArtistRules(rules);
+
+  const push = (raw: string) => {
+    const name = cleanArtistText(raw);
     const key = artistKey(name);
     if (key && !names.has(key)) names.set(key, name);
+  };
+
+  for (const rawLine of value.split(/[\r\n\u0000]+/)) {
+    const line = cleanArtistText(rawLine);
+    if (!line) continue;
+    if (!compiled.sepAt || !compiled.sepSearch) {
+      push(line);
+      continue;
+    }
+
+    let pos = 0;
+    while (pos < line.length) {
+      while (pos < line.length && /\s/.test(line[pos])) pos++;
+      if (pos >= line.length) break;
+
+      // Match configured exceptions only when bounded by line end or a separator.
+      let matchedException = false;
+      for (const exc of compiled.exceptions) {
+        exc.lastIndex = pos;
+        const hit = exc.exec(line);
+        if (!hit || hit[0].length === 0) continue;
+        const end = pos + hit[0].length;
+        if (end === line.length) {
+          push(line.slice(pos, end));
+          pos = end;
+          matchedException = true;
+          break;
+        }
+        compiled.sepAt.lastIndex = end;
+        const sep = compiled.sepAt.exec(line);
+        if (sep && sep[0].length > 0) {
+          push(line.slice(pos, end));
+          pos = end + sep[0].length;
+          matchedException = true;
+          break;
+        }
+      }
+      if (matchedException) continue;
+
+      compiled.sepSearch.lastIndex = pos;
+      const nextSep = compiled.sepSearch.exec(line);
+      if (!nextSep || nextSep[0].length === 0) {
+        push(line.slice(pos));
+        break;
+      }
+      if (nextSep.index > pos) push(line.slice(pos, nextSep.index));
+      pos = nextSep.index + nextSep[0].length;
+    }
   }
   return [...names.values()];
 }
@@ -334,14 +570,17 @@ export function groupTracks(
   tracks: Track[],
   by: "artist" | "album",
   locale: string,
-  portraits = by === "artist" ? artistPortraits(tracks) : undefined,
+  portraits?: Map<string, NonNullable<LibraryGroup["portrait"]>>,
+  rules: ArtistRules = DEFAULT_ARTIST_RULES,
 ) {
+  const resolvedPortraits =
+    portraits ?? (by === "artist" ? artistPortraits(tracks, rules) : undefined);
   const groups = new Map<string, LibraryGroup>();
   for (const track of tracks) {
     const fields = track.fields;
     const names =
       by === "artist"
-        ? artistNames(fields.artist)
+        ? artistNames(fields.artist, rules)
         : [fields.album?.trim() || ""];
     if (!names.length) names.push("");
     for (const name of names) {
@@ -354,7 +593,7 @@ export function groupTracks(
       let group = groups.get(id);
       if (!group) {
         group = { id, name, artist, cover: track, tracks: [track] };
-        if (by === "artist") group.portrait = portraits?.get(key);
+        if (by === "artist") group.portrait = resolvedPortraits?.get(key);
         groups.set(id, group);
       } else {
         group.tracks.push(track);

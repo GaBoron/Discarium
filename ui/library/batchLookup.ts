@@ -1,5 +1,6 @@
 import { api } from "../api";
 import {
+  DEFAULT_ARTIST_RULES,
   artistKey,
   artistNames,
   hasCover,
@@ -7,6 +8,7 @@ import {
   names,
   portraitIndex,
   title,
+  type ArtistRules,
   type Track,
   type Candidate,
   type Fields,
@@ -66,6 +68,7 @@ export function createLookup(
   stopped: () => boolean,
   stage: (label: string, partial: ResultRow) => void,
   service = api,
+  artistRules: ArtistRules = DEFAULT_ARTIST_RULES,
 ) {
   const portraits = new Map<string, string>();
   return async (track: Track): Promise<ResultRow> => {
@@ -85,7 +88,7 @@ export function createLookup(
       专辑封面: enabled.includes("专辑封面") && (!missing || !hasCover(track)),
       内嵌歌词: enabled.includes("内嵌歌词") && (!missing || !track.embedded),
     };
-    const artists = artistNames(fields.artist);
+    const artists = artistNames(fields.artist, artistRules);
     const query = {
       title: title(track),
       artists: splitArtists(fields.artist || ""),
@@ -212,7 +215,7 @@ export function createLookup(
       else
         for (const name of artists) {
           if (stopped()) break;
-          const index = portraitIndex(track, name);
+          const index = portraitIndex(track, name, artists.length);
           if (missing && index >= 0) continue;
           if (
             /\.(wv|ape|mpc)$/i.test(track.path) &&

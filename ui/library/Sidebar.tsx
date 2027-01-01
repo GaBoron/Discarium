@@ -1,5 +1,5 @@
 import { text as tr } from "../shared/locale";
-import { useState, useMemo, useRef, useLayoutEffect } from "react";
+import { useEffect, useState, useMemo, useRef, useLayoutEffect } from "react";
 import {
   ListFilter,
   AudioLines,
@@ -22,6 +22,7 @@ import {
   filter,
   groupTracks,
   artistPortraits,
+  type ArtistRules,
   type LibraryGroup,
   orderKeys,
   sortTracks,
@@ -33,6 +34,8 @@ import { ROW_HEIGHT, trackWindow } from "./trackWindow";
 export function Sidebar({
   hidden,
   tracks,
+  artistRules,
+  artistIndexVersion,
   current,
   open,
   scan,
@@ -41,6 +44,8 @@ export function Sidebar({
 }: {
   hidden: boolean;
   tracks: Track[];
+  artistRules: ArtistRules;
+  artistIndexVersion: number;
   current?: Track;
   open: (t: Track, row: HTMLElement) => void;
   scan: () => void;
@@ -78,18 +83,39 @@ export function Sidebar({
   const groupLabel = (group: LibraryGroup) =>
     group.name || tr(by === "artist" ? "未知歌手" : "未知专辑");
   const portraits = useMemo(
-    () => (tab === 1 ? artistPortraits(tracks) : undefined),
-    [tracks, tab],
+    () => (tab === 1 ? artistPortraits(tracks, artistRules) : undefined),
+    [tracks, tab, artistRules, artistIndexVersion],
   );
   const groups = useMemo(
     () =>
-      tab ? groupTracks(filter(tracks, q, kind), by, locale, portraits) : [],
-    [tracks, q, kind, tab, by, locale, portraits],
+      tab
+        ? groupTracks(
+            filter(tracks, q, kind),
+            by,
+            locale,
+            portraits,
+            artistRules,
+          )
+        : [],
+    [
+      tracks,
+      q,
+      kind,
+      tab,
+      by,
+      locale,
+      portraits,
+      artistRules,
+      artistIndexVersion,
+    ],
   );
   const currentGroup = useMemo(
     () => detail && groups.find((g) => g.id === detail.id),
     [detail, groups],
   );
+  useEffect(() => {
+    if (tab === 1 && detail && !currentGroup) setDetail(undefined);
+  }, [tab, detail, currentGroup, artistIndexVersion]);
   const sorted = useMemo(() => {
     if (tab) return [];
     return sortTracks(tracks, order, reverse, locale);

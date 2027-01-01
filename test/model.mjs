@@ -827,3 +827,64 @@ test("failed portrait reads try alternate songs and stop after the row leaves", 
   await Promise.resolve();
   assert.deepEqual(calls, ["first", "second", "gone"]);
 });
+
+import {
+  DEFAULT_ARTIST_RULES,
+  artistNames,
+  artistRulesEqual,
+  normalizeArtistRules,
+} from "../ui/model.ts";
+
+test("custom artist rules support configured separators, unsplit exceptions and rebuild without altering tags", () => {
+  const rules = normalizeArtistRules({
+    separators: ["/", "&", "feat.", ",", "vs."],
+    exceptions: ["AC/DC", "Simon & Garfunkel", "A&B"],
+  });
+  assert.deepEqual(artistNames("AC/DC", rules), ["AC/DC"]);
+  assert.deepEqual(artistNames("AC/DC feat. Slash", rules), ["AC/DC", "Slash"]);
+  assert.deepEqual(artistNames("Slash feat. AC/DC", rules), ["Slash", "AC/DC"]);
+  assert.deepEqual(artistNames("simon ＆ garfunkel / Paul Simon", rules), [
+    "simon ＆ garfunkel",
+    "Paul Simon",
+  ]);
+  // Exceptions only match complete segments, never substrings inside other names.
+  assert.deepEqual(artistNames("BA&BC", rules), ["BA", "BC"]);
+  assert.deepEqual(artistNames("A&B Extra", rules), ["A", "B Extra"]);
+  // Custom word and punctuation separators work while preserving word boundaries.
+  assert.deepEqual(artistNames("Alpha, Beta vs. Gamma", rules), [
+    "Alpha",
+    "Beta",
+    "Gamma",
+  ]);
+  assert.deepEqual(artistNames("Devs, Other", rules), ["Devs", "Other"]);
+  // Empty separator list still splits multi-value newline tags without splitting inline punctuation.
+  const lineOnly = normalizeArtistRules({ separators: [], exceptions: [] });
+  assert.deepEqual(artistNames("AC/DC\nSimon & Garfunkel", lineOnly), [
+    "AC/DC",
+    "Simon & Garfunkel",
+  ]);
+
+  // Rebuilding artist index updates grouping and portrait resolution without mutating track tags.
+  const rawArtist = "Simon & Garfunkel / Paul Simon";
+  const track = {
+    ...a,
+    fields: { artist: rawArtist },
+    artistPhotos: [{ kind: 8, description: "Simon & Garfunkel" }],
+  };
+  const before = groupTracks([track], "artist", "en", undefined, DEFAULT_ARTIST_RULES);
+  assert.deepEqual(
+    before.map((g) => g.name),
+    ["Garfunkel", "Paul Simon", "Simon"],
+  );
+  assert.equal(before[0].portrait, undefined);
+
+  const after = groupTracks([track], "artist", "en", undefined, rules);
+  assert.deepEqual(
+    after.map((g) => g.name),
+    ["Paul Simon", "Simon & Garfunkel"],
+  );
+  assert.equal(after[1].portrait?.index, 0);
+  assert.equal(track.fields.artist, rawArtist);
+  assert.equal(artistRulesEqual(DEFAULT_ARTIST_RULES, normalizeArtistRules()), true);
+});
+
