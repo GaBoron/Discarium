@@ -1283,7 +1283,7 @@ body {
   font-size: 12px;
 }
 .sheet form.rule-add {
-  padding: 0;
+  padding: 2px;
 }
 .sheet form.rule-add input {
   min-height: 34px;
